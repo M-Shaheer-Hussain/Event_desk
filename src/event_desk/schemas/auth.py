@@ -30,8 +30,16 @@ class RegisterRequest(BaseModel):
     @field_validator("password")
     @classmethod
     def check_password_strength(cls, v: str) -> str:
-        if len(v) < 8:
-            raise ValueError("Password must be at least 8 characters long")
+        requirements = (
+            (len(v) >= 8, "at least 8 characters long"),
+            (any(char.islower() for char in v), "at least one lowercase letter"),
+            (any(char.isupper() for char in v), "at least one uppercase letter"),
+            (any(char.isdigit() for char in v), "at least one number"),
+            (any(not char.isalnum() and not char.isspace() for char in v),"at least one special character",)
+        )
+        missing = [description for passed, description in requirements if not passed]
+        if missing:
+            raise ValueError("Password must contain " + ", ".join(missing))
         return v
 
 class UserResponse(BaseModel):
