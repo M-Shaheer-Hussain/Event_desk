@@ -15,12 +15,11 @@ from src.event_desk.schemas.bookings import (
 )
 from src.event_desk.service.booking_service import BookingService
 
-
 booking_router = APIRouter(tags=["Bookings"])
 
 
 def get_booking_service(
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = Depends(get_db_session),    #noqa
 ) -> BookingService:
     return BookingService(session)
 
@@ -33,8 +32,8 @@ def get_booking_service(
 async def create_booking(
     event_id: UUID,
     payload: BookingCreateRequest,
-    current_user: AuthenticatedUser = Depends(get_current_user),
-    service: BookingService = Depends(get_booking_service),
+    current_user: AuthenticatedUser = Depends(get_current_user),    #noqa
+    service: BookingService = Depends(get_booking_service), #noqa
 ):
     return await service.create_booking(current_user, event_id, payload)
 
@@ -43,8 +42,8 @@ async def create_booking(
 async def list_my_bookings(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
-    current_user: AuthenticatedUser = Depends(get_current_user),
-    service: BookingService = Depends(get_booking_service),
+    current_user: AuthenticatedUser = Depends(get_current_user),    #noqa
+    service: BookingService = Depends(get_booking_service), #noqa
 ):
     return await service.list_my_bookings(current_user, page, page_size)
 
@@ -54,8 +53,8 @@ async def list_my_bookings(
 )
 async def cancel_booking(
     booking_id: UUID,
-    current_user: AuthenticatedUser = Depends(get_current_user),
-    service: BookingService = Depends(get_booking_service),
+    current_user: AuthenticatedUser = Depends(get_current_user),    #noqa
+    service: BookingService = Depends(get_booking_service), #noqa
 ):
     await service.cancel_booking(current_user, booking_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
