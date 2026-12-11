@@ -5,6 +5,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from src.event_desk.models.category import Category
 from src.event_desk.models.event import Event, EventStatus
 from src.event_desk.models.tag import Tag
 
@@ -16,7 +17,7 @@ class EventRepository:
     async def get_by_id(self, event_id: UUID, include_deleted: bool = False):
         query = (
             select(Event)
-            .options(selectinload(Event.category), selectinload(Event.tags))
+            .options(selectinload(Event.categories), selectinload(Event.tags))
             .where(Event.id == event_id)
         )
         if not include_deleted:
@@ -40,7 +41,7 @@ class EventRepository:
             Event.deleted_at.is_(None),
         ]
         if category_id is not None:
-            filters.append(Event.category_id == category_id)
+            filters.append(Event.categories.any(Category.id == category_id))
         if starts_after is not None:
             filters.append(Event.starts_at >= starts_after)
         if starts_before is not None:
@@ -56,7 +57,7 @@ class EventRepository:
         ordering = sort_column.asc() if sort_order == "asc" else sort_column.desc()
         query = (
             select(Event)
-            .options(selectinload(Event.category), selectinload(Event.tags))
+            .options(selectinload(Event.categories), selectinload(Event.tags))
             .where(*filters)
             .order_by(ordering, Event.id.asc())
             .offset((page - 1) * page_size)
@@ -68,7 +69,7 @@ class EventRepository:
     async def list_for_organizer(self, organizer_id: UUID):
         result = await self.session.scalars(
             select(Event)
-            .options(selectinload(Event.category), selectinload(Event.tags))
+            .options(selectinload(Event.categories), selectinload(Event.tags))
             .where(
                 Event.organizer_id == organizer_id,
                 Event.deleted_at.is_(None),
@@ -80,7 +81,7 @@ class EventRepository:
     async def list_all_active(self):
         result = await self.session.scalars(
             select(Event)
-            .options(selectinload(Event.category), selectinload(Event.tags))
+            .options(selectinload(Event.categories), selectinload(Event.tags))
             .where(Event.deleted_at.is_(None))
             .order_by(Event.created_at.desc())
         )
