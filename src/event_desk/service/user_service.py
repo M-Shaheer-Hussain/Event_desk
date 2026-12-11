@@ -74,6 +74,14 @@ class UserService:
 
     async def update_role(self,current_user: AuthenticatedUser,user_id: UUID,payload: UserRoleUpdateRequest):
         user = await self._get_user_or_404(user_id)
+        if (
+            payload.role == UserRole.ADMIN
+            and (user.role is None or user.role.role_type != UserRole.ADMIN.value)
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="The system already has its only admin account",
+            )
         if user.id == current_user.id and payload.role != UserRole.ADMIN:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
