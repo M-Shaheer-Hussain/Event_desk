@@ -1,10 +1,13 @@
 from datetime import datetime
+from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import AliasPath, BaseModel, ConfigDict, EmailStr, Field, field_validator
+
+from src.event_desk.models.roles_enum import UserRole
 
 
 def validate_gmail(value: str):
-    normalized = value.strip()
+    normalized = value.strip().lower()
     if not normalized.endswith("@gmail.com"):
         raise ValueError("Email address must end with @gmail.com")
     return normalized
@@ -13,6 +16,7 @@ class RegisterRequest(BaseModel):
     full_name: str = Field(min_length=1, max_length=120)
     email: EmailStr
     password: str = Field(min_length=8,max_length=128)
+    role: UserRole = UserRole.ATTENDEE
 
     @field_validator("full_name")
     @classmethod
@@ -24,8 +28,15 @@ class RegisterRequest(BaseModel):
 
     @field_validator("email")
     @classmethod
-    def check_gmail_domain(cls, v: EmailStr) -> str:
+    def check_gmail_domain(cls, v: EmailStr):
         return validate_gmail(str(v))
+
+    @field_validator("role")
+    @classmethod
+    def prevent_public_admin_signup(cls, value: UserRole):
+        if value == UserRole.ADMIN:
+            raise ValueError("Admin accounts must be assigned by an admin")
+        return value
 
     @field_validator("password")
     @classmethod
@@ -45,8 +56,12 @@ class RegisterRequest(BaseModel):
 class UserResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
+    id: UUID
     full_name: str
     email: str
+    #Alias Path extracts nested values from a dictionary
+    role: UserRole = Field(validation_alias=AliasPath("role", "role_type"))
+    is_active: bool
     created_at: datetime
 
 
@@ -57,7 +72,7 @@ class LoginRequest(BaseModel):
     @field_validator("email")
     @classmethod
     def normalize_email(cls, v: EmailStr) -> str:
-        return str(v).strip()
+        return validate_gmail(str(v))
 
 
 
