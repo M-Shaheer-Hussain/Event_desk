@@ -13,9 +13,7 @@ class EventRepository:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    async def get_by_id(
-        self, event_id: UUID, include_deleted: bool = False
-    ) -> Event | None:
+    async def get_by_id(self, event_id: UUID, include_deleted: bool = False):
         query = (
             select(Event)
             .options(selectinload(Event.category), selectinload(Event.tags))
@@ -67,7 +65,7 @@ class EventRepository:
         result = await self.session.scalars(query)
         return list(result.unique().all()), int(total or 0)
 
-    async def list_for_organizer(self, organizer_id: UUID) -> list[Event]:
+    async def list_for_organizer(self, organizer_id: UUID):
         result = await self.session.scalars(
             select(Event)
             .options(selectinload(Event.category), selectinload(Event.tags))
@@ -75,6 +73,15 @@ class EventRepository:
                 Event.organizer_id == organizer_id,
                 Event.deleted_at.is_(None),
             )
+            .order_by(Event.created_at.desc())
+        )
+        return list(result.unique().all())
+
+    async def list_all_active(self):
+        result = await self.session.scalars(
+            select(Event)
+            .options(selectinload(Event.category), selectinload(Event.tags))
+            .where(Event.deleted_at.is_(None))
             .order_by(Event.created_at.desc())
         )
         return list(result.unique().all())

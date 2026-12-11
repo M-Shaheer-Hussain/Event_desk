@@ -1,0 +1,245 @@
+from datetime import UTC, datetime
+from math import ceil
+from uuid import UUID
+
+from fastapi import HTTPException, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.event_desk.dependencies.auth_dependencies import AuthenticatedUser
+from src.event_desk.models.category import Category
+from src.event_desk.models.event import Event, EventStatus
+from src.event_desk.models.roles_enum import UserRole
+from src.event_desk.models.tag import Tag
+from src.event_desk.repositories.category_repo import CategoryRepository
+from src.event_desk.repositories.event_repo import EventRepository
+from src.event_desk.schemas.events import EventCreateRequest, EventUpdateRequest
+
+
+class EventService:
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+        self.repo = EventRepository(session)
+        self.category_repo = CategoryRepository(session)
+
+    async def list_public_events(
+        self,
+        page: int,
+        page_size: int,
+        category_id: UUID | None,
+        starts_after: datetime | None,
+        starts_before: datetime | None,
+        tag: str | None,
+        sort_by: str,
+        sort_order: str,
+    ) -> dict:
+        if (
+            starts_after is not None
+            and starts_before is not None
+            and starts_after > starts_before
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="starts_after must be earlier than or equal to starts_before",
+            )
+
+        events, total = await self.repo.get_public_events(
+            page=page,
+            page_size=page_size,
+            category_id=category_id,
+            starts_after=starts_after,
+            starts_before=starts_before,
+            tag=tag,
+            sort_by=sort_by,
+            sort_order=sort_order,
+        )
+        return {
+            "items": events,
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+            "total_pages": ceil(total / page_size) if total else 0,
+        }
+
+    async def get_public_event(self, event_id: UUID) -> Event:
+        event = await self.repo.get_by_id(event_id)
+        if event is None or event.status != EventStatus.PUBLISHED:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Event not found",
+            )
+        return event
+
+    async def list_managed_events(
+        self, current_user: AuthenticatedUser
+    ) -> list[Event]:
+        if current_user.role == UserRole.ADMIN:
+            self._require_permission(current_user, "events:edit_any")
+            return await self.repo.list_all_active()
+        self._require_permission(current_user, "events:edit_own")
+        return await self.repo.list_for_organizer(current_user.id)
+
+    async def create_event(
+        self, current_user: AuthenticatedUser, payload: EventCreateRequest
+    ) -> Event:
+        self._require_permission(current_user, "events:create")
+        category = await self._get_active_category(payload.category_id)
+        tags = await self._resolve_tags(payload.tags)
+        event = Event(
+            organizer_id=current_user.id,
+            category=category,
+            title=payload.title,
+            description=payload.description,
+            venue=payload.venue,
+            starts_at=payload.starts_at,
+            ticket_price=payload.ticket_price,
+            total_tickets=payload.total_tickets,
+            status=EventStatus.DRAFT,
+            tags=tags,
+        )
+        self.session.add(event)
+        await self.session.commit()
+        return event
+
+    async def update_event(
+        self,
+        current_user: AuthenticatedUser,
+        event_id: UUID,
+        payload: EventUpdateRequest,
+    ) -> Event:
+        event = await self._get_manageable_event(
+            current_user, event_id, "events:edit_own", "events:edit_any"
+        )
+        update_fields = payload.model_fields_set
+
+        for field_name in (
+            "title",
+            "description",
+            "venue",
+            "starts_at",
+            "ticket_price",
+            "total_tickets",
+        ):
+            value = getattr(payload, field_name)
+            if field_name in update_fields and value is not None:
+                setattr(event, field_name, value)
+
+        if "category_id" in update_fields:
+            event.category = await self._get_active_category(payload.category_id)
+        if "tags" in update_fields and payload.tags is not None:
+            event.tags = await self._resolve_tags(payload.tags)
+
+        await self.session.commit()
+        return event
+
+    async def publish_event(
+        self, current_user: AuthenticatedUser, event_id: UUID
+    ) -> Event:
+        event = await self._get_manageable_event(
+            current_user, event_id, "events:edit_own", "events:edit_any"
+        )
+        if event.status != EventStatus.DRAFT:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Only draft events can be published",
+            )
+        event.status = EventStatus.PUBLISHED
+        await self.session.commit()
+        return event
+
+    async def cancel_event(
+        self, current_user: AuthenticatedUser, event_id: UUID
+    ) -> Event:
+        event = await self._get_manageable_event(
+            current_user, event_id, "events:cancel_own", "events:cancel_any"
+        )
+        if event.status == EventStatus.CANCELLED:
+            return event
+        if event.status == EventStatus.COMPLETED:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="A completed event cannot be cancelled",
+            )
+        event.status = EventStatus.CANCELLED
+        await self.session.commit()
+        return event
+
+    async def complete_event(
+        self, current_user: AuthenticatedUser, event_id: UUID
+    ) -> Event:
+        event = await self._get_manageable_event(
+            current_user, event_id, "events:edit_own", "events:edit_any"
+        )
+        if event.status != EventStatus.PUBLISHED:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Only published events can be completed",
+            )
+        if event.starts_at > datetime.now(UTC):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="An event cannot be completed before its start time",
+            )
+        event.status = EventStatus.COMPLETED
+        await self.session.commit()
+        return event
+
+    async def soft_delete_event(
+        self, current_user: AuthenticatedUser, event_id: UUID
+    ) -> None:
+        event = await self._get_manageable_event(
+            current_user, event_id, "events:edit_own", "events:edit_any"
+        )
+        event.deleted_at = datetime.now(UTC)
+        await self.session.commit()
+
+    async def _get_manageable_event(
+        self,
+        current_user: AuthenticatedUser,
+        event_id: UUID,
+        own_permission: str,
+        any_permission: str,
+    ) -> Event:
+        event = await self.repo.get_by_id(event_id)
+        if event is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Event not found",
+            )
+        is_owner = event.organizer_id == current_user.id
+        if is_owner:
+            self._require_permission(current_user, own_permission)
+        else:
+            self._require_permission(current_user, any_permission)
+        return event
+
+    async def _get_active_category(self, category_id: UUID | None) -> Category | None:
+        if category_id is None:
+            return None
+        category = await self.category_repo.get_active_by_id(category_id)
+        if category is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="The selected category does not exist or is inactive",
+            )
+        return category
+
+    async def _resolve_tags(self, names: list[str]) -> list[Tag]:
+        existing_tags = await self.repo.get_tags_by_names(names)
+        tags_by_name = {tag.name.casefold(): tag for tag in existing_tags}
+        for name in names:
+            normalized_name = name.casefold()
+            if normalized_name not in tags_by_name:
+                tag = Tag(name=name)
+                self.session.add(tag)
+                tags_by_name[normalized_name] = tag
+        return [tags_by_name[name.casefold()] for name in names]
+
+    @staticmethod
+    def _require_permission(
+        current_user: AuthenticatedUser, permission: str
+    ) -> None:
+        if permission not in current_user.permissions:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You do not have permission to perform this action",
+            )
