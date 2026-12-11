@@ -16,7 +16,7 @@ class AuthRepository:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    async def get_user_by_email(self, email: str) -> User | None:
+    async def get_user_by_email(self, email: str):
         stmt = (
             select(User)
             .options(
@@ -29,7 +29,7 @@ class AuthRepository:
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()
 
-    async def get_user_by_id(self, user_id: UUID) -> User | None:
+    async def get_user_by_id(self, user_id: UUID):
         stmt = (
             select(User)
             .options(
@@ -42,27 +42,27 @@ class AuthRepository:
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()
 
-    def add_user(self, user: User) -> User:
+    def add_user(self, user: User):
         self.session.add(user)
         return user
 
-    def add_refresh_token(self, token: RefreshToken) -> RefreshToken:
+    def add_refresh_token(self, token: RefreshToken):
         self.session.add(token)
         return token
 
-    async def get_refresh_token_for_update(self, token_hash: str) -> RefreshToken | None:
+    async def get_refresh_token_for_update(self, token_hash: str):
         stmt = (select(RefreshToken).where(RefreshToken.token_hash == token_hash).with_for_update())
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()
 
-    async def get_permissions_for_role(self, role: UserRole) -> list[Permission]:
+    async def get_permissions_for_role(self, role: UserRole):
         stmt = select(Permission).where(
             Permission.permission_key.in_(ROLE_PERMISSION_KEYS[role])
         )
         result = await self.session.execute(stmt)
         return list(result.scalars().all())
 
-    async def list_users(self, include_deleted: bool = False) -> list[User]:
+    async def list_users(self, include_deleted: bool = False):
         stmt = (
             select(User)
             .options(selectinload(User.role))
@@ -73,7 +73,7 @@ class AuthRepository:
         result = await self.session.execute(stmt)
         return list(result.scalars().all())
 
-    async def count_active_admins(self) -> int:
+    async def count_active_admins(self):
         stmt = (
             select(func.count())
             .select_from(User)
