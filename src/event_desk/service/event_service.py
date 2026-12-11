@@ -82,11 +82,11 @@ class EventService:
         self, current_user: AuthenticatedUser, payload: EventCreateRequest
     ) -> Event:
         self._require_permission(current_user, "events:create")
-        category = await self._get_active_category(payload.category_id)
+        categories = await self._get_active_categories(payload.category_ids)
         tags = await self._resolve_tags(payload.tags)
         event = Event(
             organizer_id=current_user.id,
-            category=category,
+            categories=categories,
             title=payload.title,
             description=payload.description,
             venue=payload.venue,
@@ -123,8 +123,8 @@ class EventService:
             if field_name in update_fields and value is not None:
                 setattr(event, field_name, value)
 
-        if "category_id" in update_fields:
-            event.category = await self._get_active_category(payload.category_id)
+        if "category_ids" in update_fields and payload.category_ids is not None:
+            event.categories = await self._get_active_categories(payload.category_ids)
         if "tags" in update_fields and payload.tags is not None:
             event.tags = await self._resolve_tags(payload.tags)
 
@@ -212,16 +212,17 @@ class EventService:
             self._require_permission(current_user, any_permission)
         return event
 
-    async def _get_active_category(self, category_id: UUID | None) -> Category | None:
-        if category_id is None:
-            return None
-        category = await self.category_repo.get_active_by_id(category_id)
-        if category is None:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail="The selected category does not exist or is inactive",
-            )
-        return category
+    async def _get_active_categories(self, category_ids: list[UUID]) -> list[Category]:
+        categories = []
+        for category_id in category_ids:
+            category = await self.category_repo.get_active_by_id(category_id)
+            if category is None:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="One or more selected categories do not exist or are inactive",
+                )
+            categories.append(category)
+        return categories
 
     async def _resolve_tags(self, names: list[str]) -> list[Tag]:
         existing_tags = await self.repo.get_tags_by_names(names)
