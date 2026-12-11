@@ -6,6 +6,7 @@ from sqlalchemy import CheckConstraint, DateTime, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.event_desk.database.database import Base
+from src.event_desk.models.event_category import event_categories
 
 if TYPE_CHECKING:
     from src.event_desk.models.event import Event
@@ -27,4 +28,6 @@ class Category(Base):
         DateTime(timezone=True), nullable=True, default=None
     )
 
-    events: Mapped[list["Event"]] = relationship(back_populates="category")
+    events: Mapped[list["Event"]] = relationship(
+        secondary=event_categories, back_populates="categories"
+    )
