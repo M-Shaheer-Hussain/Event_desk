@@ -19,6 +19,7 @@ from src.event_desk.routers.category_routes import (
     category_router,
 )
 from src.event_desk.routers.event_routes import event_router
+from src.event_desk.routers.realtime_routes import realtime_router
 from src.event_desk.routers.user_routes import admin_user_router, user_router
 from src.event_desk.schemas.auth import validate_gmail
 
@@ -124,6 +125,7 @@ app.include_router(admin_user_router)
 app.include_router(category_router)
 app.include_router(admin_category_router)
 app.include_router(event_router)
+app.include_router(realtime_router)
 
 
 def main():
