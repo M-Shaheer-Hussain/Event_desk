@@ -3,7 +3,9 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.event_desk.models.permission import Permission
 from src.event_desk.models.refresh_token import RefreshToken
+from src.event_desk.models.roles_enum import ROLE_PERMISSION_KEYS, UserRole
 from src.event_desk.models.user import User
 
 
@@ -33,3 +35,10 @@ class AuthRepository:
         stmt = (select(RefreshToken).where(RefreshToken.token_hash == token_hash).with_for_update())
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()
+
+    async def get_permissions_for_role(self, role: UserRole) -> list[Permission]:
+        stmt = select(Permission).where(
+            Permission.permission_key.in_(ROLE_PERMISSION_KEYS[role])
+        )
+        result = await self.session.execute(stmt)
+        return list(result.scalars().all())
