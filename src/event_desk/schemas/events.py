@@ -81,7 +81,7 @@ class EventCreateRequest(BaseModel):
     description: str = Field(min_length=1)
     venue: str = Field(min_length=1, max_length=255)
     starts_at: datetime
-    ticket_price: Decimal = Field(ge=Decimal("0"), max_digits=10, decimal_places=2)
+    ticket_price: Decimal = Field(ge=Decimal("0.0"), max_digits=10, decimal_places=2)
     total_tickets: int = Field(gt=0)
     category_ids: list[UUID] = Field(default_factory=list, max_length=20)
     tags: list[str] = Field(default_factory=list, max_length=20)
