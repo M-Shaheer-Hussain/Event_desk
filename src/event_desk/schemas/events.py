@@ -2,9 +2,32 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    AliasChoices,
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from src.event_desk.models.event import EventStatus
+
+
+def normalize_tags(values: list[str]) -> list[str]:
+    cleaned_tags = []
+    seen_tags = set()
+    for value in values:
+        tag = value.strip()
+        if not tag:
+            raise ValueError("Tags cannot be blank")
+        if len(tag) > 50:
+            raise ValueError("Tags cannot exceed 50 characters")
+        normalized = tag.casefold()
+        if normalized not in seen_tags:
+            cleaned_tags.append(tag)
+            seen_tags.add(normalized)
+    return cleaned_tags
 
 
 class CategoryCreateRequest(BaseModel):
@@ -77,19 +100,7 @@ class EventCreateRequest(BaseModel):
     @field_validator("tags")
     @classmethod
     def clean_tags(cls, values: list[str]) -> list[str]:
-        cleaned_tags = []
-        seen_tags = set()
-        for value in values:
-            tag = value.strip()
-            if not tag:
-                raise ValueError("Tags cannot be blank")
-            if len(tag) > 50:
-                raise ValueError("Tags cannot exceed 50 characters")
-            normalized = tag.casefold()
-            if normalized not in seen_tags:
-                cleaned_tags.append(tag)
-                seen_tags.add(normalized)
-        return cleaned_tags
+        return normalize_tags(values)
 
 
 class EventUpdateRequest(BaseModel):
@@ -128,7 +139,7 @@ class EventUpdateRequest(BaseModel):
     def clean_optional_tags(cls, values: list[str] | None) -> list[str] | None:
         if values is None:
             return None
-        return EventCreateRequest.clean_tags(values)
+        return normalize_tags(values)
 
     @model_validator(mode="after")
     def require_update_field(self):
@@ -150,7 +161,9 @@ class EventResponse(BaseModel):
     ticket_price: Decimal
     total_tickets: int
     status: EventStatus
-    tags: list[str]
+    tags: list[str] = Field(
+        validation_alias=AliasChoices("tag_names", "tags")
+    )
     created_at: datetime
     updated_at: datetime
 

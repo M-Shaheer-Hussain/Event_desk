@@ -88,3 +88,7 @@ class Event(Base):
     tags: Mapped[list["Tag"]] = relationship(
         secondary=event_tags, back_populates="events"
     )
+
+    @property
+    def tag_names(self) -> list[str]:
+        return [tag.name for tag in self.tags]
