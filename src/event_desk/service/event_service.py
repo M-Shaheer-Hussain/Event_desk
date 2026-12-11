@@ -129,6 +129,7 @@ class EventService:
             event.tags = await self._resolve_tags(payload.tags)
 
         await self.session.commit()
+        await self.session.refresh(event, attribute_names=["updated_at"])
         return event
 
     async def publish_event(
@@ -144,6 +145,7 @@ class EventService:
             )
         event.status = EventStatus.PUBLISHED
         await self.session.commit()
+        await self.session.refresh(event, attribute_names=["updated_at"])
         return event
 
     async def cancel_event(
@@ -161,6 +163,7 @@ class EventService:
             )
         event.status = EventStatus.CANCELLED
         await self.session.commit()
+        await self.session.refresh(event, attribute_names=["updated_at"])
         return event
 
     async def complete_event(
@@ -181,6 +184,7 @@ class EventService:
             )
         event.status = EventStatus.COMPLETED
         await self.session.commit()
+        await self.session.refresh(event, attribute_names=["updated_at"])
         return event
 
     async def soft_delete_event(
