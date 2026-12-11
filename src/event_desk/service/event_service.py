@@ -206,7 +206,9 @@ class EventService:
                 detail="Event not found",
             )
         is_owner = event.organizer_id == current_user.id
-        if is_owner:
+        if current_user.role == UserRole.ADMIN:
+            self._require_permission(current_user, any_permission)
+        elif is_owner:
             self._require_permission(current_user, own_permission)
         else:
             self._require_permission(current_user, any_permission)
