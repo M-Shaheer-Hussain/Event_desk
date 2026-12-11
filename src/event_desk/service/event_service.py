@@ -10,6 +10,7 @@ from src.event_desk.models.category import Category
 from src.event_desk.models.event import Event, EventStatus
 from src.event_desk.models.roles_enum import UserRole
 from src.event_desk.models.tag import Tag
+from src.event_desk.repositories.booking_repo import BookingRepository
 from src.event_desk.repositories.category_repo import CategoryRepository
 from src.event_desk.repositories.event_repo import EventRepository
 from src.event_desk.schemas.events import EventCreateRequest, EventUpdateRequest
@@ -19,6 +20,7 @@ class EventService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
         self.repo = EventRepository(session)
+        self.booking_repo = BookingRepository(session)
         self.category_repo = CategoryRepository(session)
 
     async def list_public_events(
@@ -110,6 +112,16 @@ class EventService:
             current_user, event_id, "events:edit_own", "events:edit_any"
         )
         update_fields = payload.model_fields_set
+        if "total_tickets" in update_fields and payload.total_tickets is not None:
+            booked_quantity = await self.booking_repo.get_active_ticket_count(event.id)
+            if payload.total_tickets < booked_quantity:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=(
+                        "Ticket capacity cannot be lower than the number of "
+                        "tickets already booked"
+                    ),
+                )
 
         for field_name in (
             "title",
@@ -203,7 +215,7 @@ class EventService:
         own_permission: str,
         any_permission: str,
     ) -> Event:
-        event = await self.repo.get_by_id(event_id)
+        event = await self.repo.get_by_id(event_id, for_update=True)
         if event is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
