@@ -17,6 +17,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.event_desk.database.database import Base
+from src.event_desk.models.event_category import event_categories
 from src.event_desk.models.event_tag import event_tags
 
 if TYPE_CHECKING:
@@ -47,9 +48,6 @@ class Event(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     organizer_id: Mapped[UUID] = mapped_column(
         ForeignKey("users.id", ondelete="RESTRICT"), index=True, nullable=False
-    )
-    category_id: Mapped[UUID | None] = mapped_column(
-        ForeignKey("categories.id", ondelete="RESTRICT"), index=True, nullable=True
     )
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False)
@@ -84,7 +82,9 @@ class Event(Base):
     )
 
     organizer: Mapped["User"] = relationship()
-    category: Mapped["Category | None"] = relationship(back_populates="events")
+    categories: Mapped[list["Category"]] = relationship(
+        secondary=event_categories, back_populates="events"
+    )
     tags: Mapped[list["Tag"]] = relationship(
         secondary=event_tags, back_populates="events"
     )
