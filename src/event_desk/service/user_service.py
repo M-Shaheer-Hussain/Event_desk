@@ -140,9 +140,7 @@ class UserService:
         await self.session.commit()
         return user
 
-    async def soft_delete_user(
-        self, current_user: AuthenticatedUser, user_id: UUID
-    ) -> None:
+    async def soft_delete_user(self, current_user: AuthenticatedUser, user_id: UUID):
         user = await self._get_user_or_404(user_id)
         if user.id == current_user.id:
             raise HTTPException(
@@ -162,7 +160,7 @@ class UserService:
         await self._revoke_refresh_tokens(user.id)
         await self.session.commit()
 
-    async def restore_user(self, user_id: UUID) -> User:
+    async def restore_user(self, user_id: UUID):
         user = await self._get_user_or_404(user_id)
         if user.deleted_at is None:
             raise HTTPException(
@@ -174,7 +172,7 @@ class UserService:
         await self.session.commit()
         return user
 
-    async def _get_user_or_404(self, user_id: UUID) -> User:
+    async def _get_user_or_404(self, user_id: UUID):
         user = await self.repo.get_user_by_id(user_id)
         if user is None:
             raise HTTPException(
@@ -182,14 +180,14 @@ class UserService:
             )
         return user
 
-    async def _ensure_another_active_admin_exists(self) -> None:
+    async def _ensure_another_active_admin_exists(self):
         if await self.repo.count_active_admins() <= 1:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="The last active admin cannot be demoted or deactivated",
             )
 
-    async def _revoke_refresh_tokens(self, user_id: UUID) -> None:
+    async def _revoke_refresh_tokens(self, user_id: UUID):
         await self.session.execute(
             update(RefreshToken)
             .where(
@@ -200,7 +198,7 @@ class UserService:
         )
 
     @staticmethod
-    def _account_unavailable() -> HTTPException:
+    def _account_unavailable():
         return HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User account is inactive or unavailable",
