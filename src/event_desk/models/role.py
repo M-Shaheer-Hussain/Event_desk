@@ -7,6 +7,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from src.event_desk.database.database import Base
 
 if TYPE_CHECKING:
+    from src.event_desk.models.role_permission import RolePermission
     from src.event_desk.models.user import User
 
 
@@ -29,3 +30,6 @@ class Role(Base):
     )
 
     user: Mapped["User"] = relationship(back_populates="role")
+    role_permissions: Mapped[list["RolePermission"]] = relationship(
+        cascade="all, delete-orphan"
+    )
