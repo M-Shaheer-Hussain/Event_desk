@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     REFRESH_TOKEN_EXPIRE_DAYS: int
     DB_POOL_SIZE: int
     DB_MAX_OVERFLOW: int
+    ADMIN_EMAIL: str
+    ADMIN_PASSWORD: str
 
 
 settings = Settings()  # pyright: ignore[reportCallIssue]
