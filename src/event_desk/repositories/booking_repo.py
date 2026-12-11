@@ -26,6 +26,17 @@ class BookingRepository:
         )
         return int(quantity or 0)
 
+    async def list_active_user_ids_for_event(self, event_id: UUID) -> list[UUID]:
+        result = await self.session.scalars(
+            select(Booking.user_id)
+            .where(
+                Booking.event_id == event_id,
+                Booking.deleted_at.is_(None),
+            )
+            .distinct()
+        )
+        return list(result.all())
+
     async def add_booking(self, booking: Booking) -> None:
         self.session.add(booking)
         await self.session.flush()
