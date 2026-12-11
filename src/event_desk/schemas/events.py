@@ -30,6 +30,10 @@ def normalize_tags(values: list[str]) -> list[str]:
     return cleaned_tags
 
 
+def remove_duplicate_ids(values: list[UUID]) -> list[UUID]:
+    return list(dict.fromkeys(values))
+
+
 class CategoryCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     description: str | None = Field(default=None, max_length=255)
@@ -79,7 +83,7 @@ class EventCreateRequest(BaseModel):
     starts_at: datetime
     ticket_price: Decimal = Field(ge=Decimal("0"), max_digits=10, decimal_places=2)
     total_tickets: int = Field(gt=0)
-    category_id: UUID | None = None
+    category_ids: list[UUID] = Field(default_factory=list, max_length=20)
     tags: list[str] = Field(default_factory=list, max_length=20)
 
     @field_validator("title", "description", "venue")
@@ -97,6 +101,11 @@ class EventCreateRequest(BaseModel):
             raise ValueError("Event start time must include a timezone")
         return value.astimezone(UTC)
 
+    @field_validator("category_ids")
+    @classmethod
+    def clean_category_ids(cls, values: list[UUID]) -> list[UUID]:
+        return remove_duplicate_ids(values)
+
     @field_validator("tags")
     @classmethod
     def clean_tags(cls, values: list[str]) -> list[str]:
@@ -112,7 +121,7 @@ class EventUpdateRequest(BaseModel):
         default=None, ge=Decimal("0"), max_digits=10, decimal_places=2
     )
     total_tickets: int | None = Field(default=None, gt=0)
-    category_id: UUID | None = None
+    category_ids: list[UUID] | None = Field(default=None, max_length=20)
     tags: list[str] | None = Field(default=None, max_length=20)
 
     @field_validator("title", "description", "venue")
@@ -134,6 +143,15 @@ class EventUpdateRequest(BaseModel):
             raise ValueError("Event start time must include a timezone")
         return value.astimezone(UTC)
 
+    @field_validator("category_ids")
+    @classmethod
+    def clean_optional_category_ids(
+        cls, values: list[UUID] | None
+    ) -> list[UUID] | None:
+        if values is None:
+            return None
+        return remove_duplicate_ids(values)
+
     @field_validator("tags")
     @classmethod
     def clean_optional_tags(cls, values: list[str] | None) -> list[str] | None:
@@ -153,7 +171,7 @@ class EventResponse(BaseModel):
 
     id: UUID
     organizer_id: UUID
-    category: CategoryResponse | None
+    categories: list[CategoryResponse]
     title: str
     description: str
     venue: str
