@@ -1,3 +1,4 @@
+import logging
 from datetime import UTC, datetime
 from math import ceil
 from uuid import UUID
@@ -14,6 +15,10 @@ from src.event_desk.repositories.booking_repo import BookingRepository
 from src.event_desk.repositories.category_repo import CategoryRepository
 from src.event_desk.repositories.event_repo import EventRepository
 from src.event_desk.schemas.events import EventCreateRequest, EventUpdateRequest
+from src.event_desk.service.notification_service import send_notification
+from src.event_desk.service.realtime_manager import realtime_manager
+
+logger = logging.getLogger(__name__)
 
 
 class EventService:
@@ -173,9 +178,22 @@ class EventService:
                 status_code=status.HTTP_409_CONFLICT,
                 detail="A completed event cannot be cancelled",
             )
+        booked_user_ids = await self.booking_repo.list_active_user_ids_for_event(
+            event.id
+        )
         event.status = EventStatus.CANCELLED
         await self.session.commit()
         await self.session.refresh(event, attribute_names=["updated_at"])
+        message = f"The event '{event.title}' has been cancelled."
+        for user_id in booked_user_ids:
+            try:
+                await send_notification(user_id, message)
+            except Exception:
+                logger.exception("Could not create cancellation notice for %s", user_id)
+            try:
+                await realtime_manager.send_user_notification(user_id, message)
+            except Exception:
+                logger.exception("Could not deliver cancellation notice to %s", user_id)
         return event
 
     async def complete_event(
