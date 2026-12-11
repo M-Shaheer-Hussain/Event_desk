@@ -118,7 +118,7 @@ class EventUpdateRequest(BaseModel):
     venue: str | None = Field(default=None, min_length=1, max_length=255)
     starts_at: datetime | None = None
     ticket_price: Decimal | None = Field(
-        default=None, ge=Decimal("0"), max_digits=10, decimal_places=2
+        default=None, ge=Decimal("0.0"), max_digits=10, decimal_places=2
     )
     total_tickets: int | None = Field(default=None, gt=0)
     category_ids: list[UUID] | None = Field(default=None, max_length=20)
