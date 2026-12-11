@@ -70,6 +70,9 @@ async def initialize_admin() -> None:
         )
         user = user_result.one_or_none()
         hashed_password = await hash_password(settings.ADMIN_PASSWORD)
+        admin_role_permissions = [
+            RolePermission(permission=permission) for permission in permissions
+        ]
 
         if user is None:
             user = User(
@@ -77,26 +80,25 @@ async def initialize_admin() -> None:
                 email=admin_email,
                 hashed_password=hashed_password,
                 is_active=True,
+                role=Role(
+                    role_type=UserRole.ADMIN.value,
+                    role_permissions=admin_role_permissions,
+                ),
             )
             session.add(user)
-            await session.flush()
         else:
             user.full_name = "admin"
             user.hashed_password = hashed_password
             user.is_active = True
             user.deleted_at = None
-
-        admin_role_permissions = [
-            RolePermission(permission=permission) for permission in permissions
-        ]
-        if user.role is None:
-            user.role = Role(
-                role_type=UserRole.ADMIN.value,
-                role_permissions=admin_role_permissions,
-            )
-        else:
-            user.role.role_type = UserRole.ADMIN.value
-            user.role.role_permissions = admin_role_permissions
+            if user.role is None:
+                user.role = Role(
+                    role_type=UserRole.ADMIN.value,
+                    role_permissions=admin_role_permissions,
+                )
+            else:
+                user.role.role_type = UserRole.ADMIN.value
+                user.role.role_permissions = admin_role_permissions
 
         await session.commit()
 
