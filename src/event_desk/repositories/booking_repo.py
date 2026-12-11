@@ -46,6 +46,21 @@ class BookingRepository:
             query = query.with_for_update()
         return await self.session.scalar(query)
 
+    async def get_booking_by_id(
+        self, booking_id: UUID, for_update: bool = False
+    ) -> Booking | None:
+        query = (
+            select(Booking)
+            .where(
+                Booking.id == booking_id,
+                Booking.deleted_at.is_(None),
+            )
+            .options(selectinload(Booking.event))
+        )
+        if for_update:
+            query = query.with_for_update()
+        return await self.session.scalar(query)
+
     async def list_for_user(
         self, user_id: UUID, page: int, page_size: int
     ) -> tuple[list[Booking], int]:
