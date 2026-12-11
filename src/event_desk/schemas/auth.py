@@ -75,7 +75,6 @@ class LoginRequest(BaseModel):
         return validate_gmail(str(v))
 
 
-
 class TokenResponse(BaseModel):
     access_token: str
     refresh_token: str
