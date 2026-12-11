@@ -31,5 +31,5 @@ class Role(Base):
 
     user: Mapped["User"] = relationship(back_populates="role")
     role_permissions: Mapped[list["RolePermission"]] = relationship(
-        cascade="all, delete-orphan"
+        back_populates="role", cascade="all, delete-orphan"
     )

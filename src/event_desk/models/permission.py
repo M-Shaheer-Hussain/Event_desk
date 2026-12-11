@@ -17,5 +17,5 @@ class Permission(Base):
     description: Mapped[str] = mapped_column(String(255), nullable=False)
 
     role_permissions: Mapped[list[RolePermission]] = relationship(
-        cascade="all, delete-orphan"
+        back_populates="permission", cascade="all, delete-orphan"
     )
