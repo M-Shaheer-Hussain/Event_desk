@@ -1,3 +1,5 @@
+.env
+
 # Python-generated files
 __pycache__/
 *.py[oc]
@@ -8,3 +10,7 @@ wheels/
 
 # Virtual environments
 .venv
+
+
+1.png
+2.png

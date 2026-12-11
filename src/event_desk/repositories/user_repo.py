@@ -1,9 +1,14 @@
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
+from src.event_desk.models.permission import Permission
 from src.event_desk.models.refresh_token import RefreshToken
+from src.event_desk.models.role import Role
+from src.event_desk.models.role_permission import RolePermission
+from src.event_desk.models.roles_enum import ROLE_PERMISSION_KEYS, UserRole
 from src.event_desk.models.user import User
 
 
@@ -11,25 +16,73 @@ class AuthRepository:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    async def get_user_by_email(self, email: str) -> User | None:
-        stmt = select(User).where(User.email == email)
+    async def get_user_by_email(self, email: str):
+        stmt = (
+            select(User)
+            .options(
+                selectinload(User.role)
+                .selectinload(Role.role_permissions)
+                .selectinload(RolePermission.permission)
+            )
+            .where(User.email == email)
+        )
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()
 
-    async def get_user_by_id(self, user_id: UUID) -> User | None:
-        stmt = select(User).where(User.id == user_id)
+    async def get_user_by_id(self, user_id: UUID):
+        stmt = (
+            select(User)
+            .options(
+                selectinload(User.role)
+                .selectinload(Role.role_permissions)
+                .selectinload(RolePermission.permission)
+            )
+            .where(User.id == user_id)
+        )
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()
 
-    def add_user(self, user: User) -> User:
+    def add_user(self, user: User):
         self.session.add(user)
         return user
 
-    def add_refresh_token(self, token: RefreshToken) -> RefreshToken:
+    def add_refresh_token(self, token: RefreshToken):
         self.session.add(token)
         return token
 
-    async def get_refresh_token_for_update(self, token_hash: str) -> RefreshToken | None:
+    async def get_refresh_token_for_update(self, token_hash: str):
         stmt = (select(RefreshToken).where(RefreshToken.token_hash == token_hash).with_for_update())
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()
+
+    async def get_permissions_for_role(self, role: UserRole):
+        stmt = select(Permission).where(
+            Permission.permission_key.in_(ROLE_PERMISSION_KEYS[role])
+        )
+        result = await self.session.execute(stmt)
+        return list(result.scalars().all())
+
+    async def list_users(self, include_deleted: bool = False):
+        stmt = (
+            select(User)
+            .options(selectinload(User.role))
+            .order_by(User.created_at, User.id)
+        )
+        if not include_deleted:
+            stmt = stmt.where(User.deleted_at.is_(None))
+        result = await self.session.execute(stmt)
+        return list(result.scalars().all())
+
+    async def count_active_admins(self):
+        stmt = (
+            select(func.count())
+            .select_from(User)
+            .join(Role)
+            .where(
+                Role.role_type == UserRole.ADMIN.value,
+                User.is_active.is_(True),
+                User.deleted_at.is_(None),
+            )
+        )
+        result = await self.session.execute(stmt)
+        return result.scalar_one()
