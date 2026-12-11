@@ -6,9 +6,9 @@ from sqlalchemy import DateTime, String, func, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.event_desk.database.database import Base
-from src.event_desk.models.refresh_token import RefreshToken
 
 if TYPE_CHECKING:
+    from src.event_desk.models.refresh_token import RefreshToken
     from src.event_desk.models.role import Role
 
 
@@ -30,4 +30,6 @@ class User(Base):
     role: Mapped["Role"] = relationship(
         back_populates="user", uselist=False, cascade="all, delete-orphan"
     )
-    refresh_tokens: Mapped[list[RefreshToken]] = relationship(back_populates="user", cascade="all, delete-orphan")
+    refresh_tokens: Mapped[list["RefreshToken"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
