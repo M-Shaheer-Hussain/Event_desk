@@ -8,7 +8,6 @@ from src.event_desk.dependencies.auth_dependencies import (
     AuthenticatedUser,
     require_permissions,
 )
-from src.event_desk.models.user import User
 from src.event_desk.schemas.auth import UserResponse
 from src.event_desk.schemas.users import (
     PasswordChangeRequest,
@@ -77,5 +76,5 @@ async def soft_delete_user(user_id: UUID,
 @admin_user_router.post("/{user_id}/restore",response_model=UserResponse,status_code=status.HTTP_200_OK)
 async def restore_user(user_id: UUID,x: AuthenticatedUser = Depends(require_permissions("users:status:update")),  # noqa: B008
     service: UserService = Depends(get_user_service)):  #noqa
-    
+
     return await service.restore_user(user_id)
