@@ -42,7 +42,7 @@ class ReviewRepository:
     async def get_by_id(self, review_id: UUID, for_update: bool = False) -> Review | None:
         query = (
             select(Review)
-            .options(selectinload(Review.event))
+            .options(selectinload(Review.event), selectinload(Review.reply))
             .where(Review.id == review_id, Review.deleted_at.is_(None))
         )
         if for_update:
@@ -61,6 +61,7 @@ class ReviewRepository:
         )
         result = await self.session.scalars(
             select(Review)
+            .options(selectinload(Review.reply))
             .where(*filters)
             .order_by(Review.created_at.desc(), Review.id.asc())
             .offset((page - 1) * page_size)
