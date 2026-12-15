@@ -59,7 +59,13 @@ class ReviewService:
                 status_code=status.HTTP_409_CONFLICT,
                 detail="You have already reviewed this event",
             ) from exc
-        return review
+        saved_review = await self.repo.get_by_id(review.id)
+        if saved_review is None:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="The review was created but could not be loaded",
+            )
+        return saved_review
 
     async def list_event_reviews(
         self, event_id: UUID, page: int, page_size: int
