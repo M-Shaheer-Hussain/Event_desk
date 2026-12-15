@@ -12,5 +12,6 @@ wheels/
 .venv
 
 
-1.png
-2.png
+*.png
+.env
+.vscode/*.db
