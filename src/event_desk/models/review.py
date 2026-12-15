@@ -52,4 +52,6 @@ class Review(Base):
 
     user: Mapped["User"] = relationship()
     event: Mapped["Event"] = relationship()
-    reply: Mapped["ReviewReply | None"] = relationship(uselist=False)
+    reply: Mapped["ReviewReply | None"] = relationship(
+        back_populates="review", uselist=False
+    )
