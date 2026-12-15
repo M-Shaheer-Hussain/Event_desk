@@ -2,11 +2,12 @@ from datetime import UTC, datetime
 from math import ceil
 from uuid import UUID
 
-from fastapi import HTTPException, status
+from fastapi import BackgroundTasks, HTTPException, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.event_desk.dependencies.auth_dependencies import AuthenticatedUser
+from src.event_desk.models.notification import NotificationType
 from src.event_desk.models.review import Review
 from src.event_desk.models.review_reply import ReviewReply
 from src.event_desk.repositories.review_repo import ReviewRepository
@@ -15,6 +16,7 @@ from src.event_desk.schemas.reviews import (
     ReviewReplyCreateRequest,
     ReviewUpdateRequest,
 )
+from src.event_desk.service.notification_service import send_notification
 
 
 class ReviewService:
@@ -27,6 +29,7 @@ class ReviewService:
         current_user: AuthenticatedUser,
         event_id: UUID,
         payload: ReviewCreateRequest,
+        background_tasks: BackgroundTasks,
     ) -> Review:
         self._require_permission(current_user, "reviews:create_if_booked")
         if not await self.repo.has_eligible_booking(current_user.id, event_id):
@@ -65,6 +68,12 @@ class ReviewService:
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail="The review was created but could not be loaded",
             )
+        background_tasks.add_task(
+            send_notification,
+            saved_review.event.organizer_id,
+            f"Your event '{saved_review.event.title}' received a new review.",
+            NotificationType.REVIEW,
+        )
         return saved_review
 
     async def list_event_reviews(
@@ -108,6 +117,7 @@ class ReviewService:
         current_user: AuthenticatedUser,
         review_id: UUID,
         payload: ReviewReplyCreateRequest,
+        background_tasks: BackgroundTasks,
     ) -> ReviewReply:
         review = await self._get_review(review_id)
         self._authorize_reply(current_user, review)
@@ -131,6 +141,12 @@ class ReviewService:
                 status_code=status.HTTP_409_CONFLICT,
                 detail="This review already has a reply",
             ) from exc
+        background_tasks.add_task(
+            send_notification,
+            review.user_id,
+            f"Your review for '{review.event.title}' received a reply.",
+            NotificationType.REVIEW,
+        )
         return reply
 
     async def _get_review(self, review_id: UUID) -> Review:
