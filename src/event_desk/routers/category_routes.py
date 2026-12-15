@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.event_desk.database.database import get_db_session
 from src.event_desk.dependencies.auth_dependencies import (
     AuthenticatedUser,
+    require_permissions,
     require_roles,
 )
 from src.event_desk.models.roles_enum import UserRole
@@ -29,6 +30,9 @@ def get_category_service(
 
 @category_router.get("", response_model=list[CategoryResponse])
 async def list_categories(
+    current_user: AuthenticatedUser = Depends(
+        require_permissions("events:view_published")
+    ),
     service: CategoryService = Depends(get_category_service),
 ):
     return await service.list_categories()
