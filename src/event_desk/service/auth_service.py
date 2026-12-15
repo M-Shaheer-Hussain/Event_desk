@@ -81,13 +81,26 @@ class AuthService:
                 detail="Invalid username or password",
             )
 
-        access_token, expires_in = create_access_token(user.id, user.email)
-        raw_refresh, token_hash, refresh_expires_at = generate_refresh_token()
-
         async with self.session.begin():
+            current_user = await self.repo.get_user_by_id_for_update(user.id)
+            if (
+                current_user is None
+                or not current_user.is_active
+                or current_user.deleted_at is not None
+                or current_user.hashed_password != user.hashed_password
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Invalid username or password",
+                )
+
+            access_token, expires_in = create_access_token(
+                current_user.id, current_user.email
+            )
+            raw_refresh, token_hash, refresh_expires_at = generate_refresh_token()
             self.repo.add_refresh_token(
                 RefreshToken(
-                    user_id=user.id,
+                    user_id=current_user.id,
                     token_hash=token_hash,
                     expires_at=refresh_expires_at,
                 )
