@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 
 import uvicorn
@@ -25,6 +26,7 @@ from src.event_desk.routers.realtime_routes import realtime_router
 from src.event_desk.routers.review_routes import review_router
 from src.event_desk.routers.user_routes import admin_user_router, user_router
 from src.event_desk.schemas.auth import validate_gmail
+from src.event_desk.service.event_maintenance_service import EventMaintenanceService
 
 
 def validate_bootstrap_password(password: str) -> None:
@@ -114,10 +116,18 @@ async def initialize_admin() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    maintenance_task = None
     try:
         await initialize_admin()
+        maintenance_task = asyncio.create_task(
+            EventMaintenanceService().run_periodically(),
+            name="event-maintenance",
+        )
         yield
     finally:
+        if maintenance_task is not None:
+            maintenance_task.cancel()
+            await asyncio.gather(maintenance_task, return_exceptions=True)
         await engine.dispose()
 
 
