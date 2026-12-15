@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.orm import DeclarativeBase
 
-from event_desk.core.config import settings
+from src.event_desk.core.config import settings
 
 engine = create_async_engine(
     settings.DATABASE_URL,
