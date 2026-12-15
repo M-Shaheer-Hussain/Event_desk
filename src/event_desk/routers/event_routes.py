@@ -17,6 +17,7 @@ from src.event_desk.database.database import get_db_session
 from src.event_desk.dependencies.auth_dependencies import (
     AuthenticatedUser,
     get_current_user,
+    require_permissions,
 )
 from src.event_desk.schemas.events import (
     EventCreateRequest,
@@ -55,6 +56,7 @@ async def list_published_events(
     tag: str | None = Query(default=None, min_length=1, max_length=50),
     sort_by: Literal["date", "price"] = "date",
     sort_order: Literal["asc", "desc"] = "asc",
+    current_user: AuthenticatedUser = Depends(require_permissions("events:view_published")),    #noqa
     service: EventService = Depends(get_event_service)):    #noqa
 
     return await service.list_public_events(
@@ -91,6 +93,7 @@ async def create_event(
 @event_router.get("/{event_id}", response_model=EventResponse)
 async def get_published_event(
     event_id: UUID,
+    current_user: AuthenticatedUser = Depends(require_permissions("events:view_published")),    #noqa
     service: EventService = Depends(get_event_service)  #noqa
 ):
     return await service.get_public_event(event_id)
