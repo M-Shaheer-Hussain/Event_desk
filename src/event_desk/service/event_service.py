@@ -6,6 +6,7 @@ from fastapi import BackgroundTasks, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.event_desk.dependencies.auth_dependencies import AuthenticatedUser
+from src.event_desk.models.audit_log import AuditLog
 from src.event_desk.models.category import Category
 from src.event_desk.models.event import Event, EventStatus
 from src.event_desk.models.notification import NotificationType
@@ -101,6 +102,16 @@ class EventService:
             tags=tags,
         )
         self.session.add(event)
+        self.session.add(
+            AuditLog(
+                actor_user_id=current_user.id,
+                actor_email=current_user.email,
+                action="event.created",
+                entity_type="event",
+                entity_id=event.id,
+                details={"title": event.title},
+            )
+        )
         await self.session.commit()
         return event
 
@@ -182,6 +193,16 @@ class EventService:
             event.id
         )
         event.status = EventStatus.CANCELLED
+        self.session.add(
+            AuditLog(
+                actor_user_id=current_user.id,
+                actor_email=current_user.email,
+                action="event.cancelled",
+                entity_type="event",
+                entity_id=event.id,
+                details={"title": event.title},
+            )
+        )
         await self.session.commit()
         await self.session.refresh(event, attribute_names=["updated_at"])
         message = f"The event '{event.title}' has been cancelled."
