@@ -44,22 +44,22 @@ class AuthService:
         async with self.session.begin():
             user = await self.repo.get_user_by_email(payload.email)
 
-        if user:
-            password_hash = user.hashed_password
-        else:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid Username or Password")
+            if user:
+                password_hash = user.hashed_password
+            else:
+                raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid Username or Password")
         
-        is_valid = await verify_password(payload.password, password_hash)
+            is_valid = await verify_password(payload.password, password_hash)
 
-        if not is_valid:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,detail="Invalid Username or Password")
+            if not is_valid:
+                raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,detail="Invalid Username or Password")
 
-        access_token, expires_in = create_access_token(user.id, user.email)
-        raw_refresh, token_hash, refresh_expires_at = generate_refresh_token()
+            access_token, expires_in = create_access_token(user.id, user.email)
+            raw_refresh, token_hash, refresh_expires_at = generate_refresh_token()
 
-        self.repo.add_refresh_token(
-                RefreshToken(user_id=user.id,token_hash=token_hash,expires_at=refresh_expires_at)
-                )
+            self.repo.add_refresh_token(
+                    RefreshToken(user_id=user.id,token_hash=token_hash,expires_at=refresh_expires_at)
+                    )
 
         return TokenResponse(
             access_token=access_token,
