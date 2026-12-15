@@ -36,5 +36,5 @@ class ReviewReply(Base):
         nullable=False,
     )
 
-    review: Mapped["Review"] = relationship()
+    review: Mapped["Review"] = relationship(back_populates="reply")
     user: Mapped["User"] = relationship()
