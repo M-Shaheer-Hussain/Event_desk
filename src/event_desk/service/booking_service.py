@@ -7,6 +7,7 @@ from fastapi import BackgroundTasks, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.event_desk.dependencies.auth_dependencies import AuthenticatedUser
+from src.event_desk.models.audit_log import AuditLog
 from src.event_desk.models.booking import Booking
 from src.event_desk.models.event import EventStatus
 from src.event_desk.models.notification import NotificationType
@@ -59,6 +60,19 @@ class BookingService:
                 event=event,
             )
             await self.repo.add_booking(booking)
+            self.session.add(
+                AuditLog(
+                    actor_user_id=current_user.id,
+                    actor_email=current_user.email,
+                    action="booking.created",
+                    entity_type="booking",
+                    entity_id=booking.id,
+                    details={
+                        "event_id": str(event.id),
+                        "quantity": payload.quantity,
+                    },
+                )
+            )
             remaining_tickets -= payload.quantity
             await self.session.commit()
         except Exception:
@@ -105,6 +119,19 @@ class BookingService:
             self._authorize_cancellation(current_user, booking.user_id)
             booking.deleted_at = datetime.now(UTC)
             await self.session.flush()
+            self.session.add(
+                AuditLog(
+                    actor_user_id=current_user.id,
+                    actor_email=current_user.email,
+                    action="booking.cancelled",
+                    entity_type="booking",
+                    entity_id=booking.id,
+                    details={
+                        "event_id": str(event.id),
+                        "quantity": booking.quantity,
+                    },
+                )
+            )
             booked_quantity = await self.repo.get_active_ticket_count(event.id)
             remaining_tickets = event.total_tickets - booked_quantity
             await self.session.commit()
