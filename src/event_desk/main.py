@@ -20,6 +20,7 @@ from src.event_desk.routers.category_routes import (
     category_router,
 )
 from src.event_desk.routers.event_routes import event_router
+from src.event_desk.routers.notification_routes import notification_router
 from src.event_desk.routers.realtime_routes import realtime_router
 from src.event_desk.routers.review_routes import review_router
 from src.event_desk.routers.user_routes import admin_user_router, user_router
@@ -130,6 +131,7 @@ app.include_router(event_router)
 app.include_router(realtime_router)
 app.include_router(booking_router)
 app.include_router(review_router)
+app.include_router(notification_router)
 
 
 def main():
