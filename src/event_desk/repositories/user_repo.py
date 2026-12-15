@@ -42,6 +42,11 @@ class AuthRepository:
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()
 
+    async def get_user_by_id_for_update(self, user_id: UUID):
+        stmt = select(User).where(User.id == user_id).with_for_update()
+        result = await self.session.execute(stmt)
+        return result.scalar_one_or_none()
+
     def add_user(self, user: User):
         self.session.add(user)
         return user
