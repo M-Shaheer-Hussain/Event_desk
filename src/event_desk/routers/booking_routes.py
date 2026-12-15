@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.event_desk.database.database import get_db_session
@@ -32,10 +32,13 @@ def get_booking_service(
 async def create_booking(
     event_id: UUID,
     payload: BookingCreateRequest,
+    background_tasks: BackgroundTasks,
     current_user: AuthenticatedUser = Depends(get_current_user),    #noqa
     service: BookingService = Depends(get_booking_service), #noqa
 ):
-    return await service.create_booking(current_user, event_id, payload)
+    return await service.create_booking(
+        current_user, event_id, payload, background_tasks
+    )
 
 
 @booking_router.get("/bookings/me", response_model=BookingPageResponse)
@@ -53,8 +56,9 @@ async def list_my_bookings(
 )
 async def cancel_booking(
     booking_id: UUID,
+    background_tasks: BackgroundTasks,
     current_user: AuthenticatedUser = Depends(get_current_user),    #noqa
     service: BookingService = Depends(get_booking_service), #noqa
 ):
-    await service.cancel_booking(current_user, booking_id)
+    await service.cancel_booking(current_user, booking_id, background_tasks)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
