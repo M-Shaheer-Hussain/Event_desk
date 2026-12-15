@@ -16,6 +16,7 @@ from src.event_desk.database.database import Base
 
 if TYPE_CHECKING:
     from src.event_desk.models.event import Event
+    from src.event_desk.models.review_reply import ReviewReply
     from src.event_desk.models.user import User
 
 
@@ -51,3 +52,4 @@ class Review(Base):
 
     user: Mapped["User"] = relationship()
     event: Mapped["Event"] = relationship()
+    reply: Mapped["ReviewReply | None"] = relationship(uselist=False)
