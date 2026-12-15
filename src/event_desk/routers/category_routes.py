@@ -17,7 +17,6 @@ from src.event_desk.schemas.events import (
 )
 from src.event_desk.service.category_service import CategoryService
 
-
 category_router = APIRouter(prefix="/categories", tags=["Categories"])
 admin_category_router = APIRouter(prefix="/admin/categories", tags=["Admin categories"])
 
