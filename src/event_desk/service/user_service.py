@@ -1,0 +1,207 @@
+from datetime import UTC, datetime
+from uuid import UUID
+
+from fastapi import HTTPException, status
+from sqlalchemy import update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.event_desk.core.security import hash_password, verify_password
+from src.event_desk.dependencies.auth_dependencies import AuthenticatedUser
+from src.event_desk.models.refresh_token import RefreshToken
+from src.event_desk.models.role import Role
+from src.event_desk.models.role_permission import RolePermission
+from src.event_desk.models.roles_enum import UserRole
+from src.event_desk.models.user import User
+from src.event_desk.repositories.user_repo import AuthRepository
+from src.event_desk.schemas.users import (
+    PasswordChangeRequest,
+    ProfileUpdateRequest,
+    UserRoleUpdateRequest,
+    UserStatusUpdateRequest,
+)
+
+
+class UserService:
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+        self.repo = AuthRepository(session)
+
+    async def get_profile(self, current_user: AuthenticatedUser):
+        user = await self.repo.get_user_by_id(current_user.id)
+        if user is None or not user.is_active or user.deleted_at is not None:
+            raise self._account_unavailable()
+        return user
+
+    async def update_profile(self, current_user: AuthenticatedUser, payload: ProfileUpdateRequest):
+        user = await self.get_profile(current_user)
+        return await self._apply_profile_update(user, payload)
+
+    async def update_user_profile(self, user_id: UUID, payload: ProfileUpdateRequest):
+        user = await self._get_user_or_404(user_id)
+        return await self._apply_profile_update(user, payload)
+
+    async def _apply_profile_update(self, user: User, payload: ProfileUpdateRequest):
+        if payload.full_name is not None:
+            user.full_name = payload.full_name
+        if payload.email is not None:
+            user.email = str(payload.email)
+
+        try:
+            await self.session.commit()
+        except IntegrityError as exc:
+            await self.session.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="An account with this email already exists",
+            ) from exc
+        return user
+
+    async def change_password(self, current_user: AuthenticatedUser, payload: PasswordChangeRequest):
+        user = await self.get_profile(current_user)
+        if not await verify_password(payload.current_password, user.hashed_password):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Current password is incorrect",
+            )
+
+        user.hashed_password = await hash_password(payload.new_password)
+        await self._revoke_refresh_tokens(user.id)
+        await self.session.commit()
+
+    async def list_users(self, include_deleted: bool = False):
+        return await self.repo.list_users(include_deleted=include_deleted)
+
+    async def update_role(self,current_user: AuthenticatedUser,user_id: UUID,payload: UserRoleUpdateRequest):
+        user = await self._get_user_or_404(user_id)
+        if (
+            payload.role == UserRole.ADMIN
+            and (user.role is None or user.role.role_type != UserRole.ADMIN.value)
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="The system already has its only admin account",
+            )
+        if user.id == current_user.id and payload.role != UserRole.ADMIN:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="You cannot remove your own admin role",
+            )
+        if (
+            user.role is not None
+            and user.role.role_type == UserRole.ADMIN.value
+            and payload.role != UserRole.ADMIN
+            and user.is_active
+            and user.deleted_at is None
+        ):
+            await self._ensure_another_active_admin_exists()
+
+        permissions = await self.repo.get_permissions_for_role(payload.role)
+        if user.role is None:
+            user.role = Role(
+                role_type=payload.role.value,
+                role_permissions=[
+                    RolePermission(permission=permission)
+                    for permission in permissions
+                ],
+            )
+        else:
+            user.role.role_type = payload.role.value
+            user.role.role_permissions = [
+                RolePermission(permission=permission) for permission in permissions
+            ]
+        await self.session.commit()
+        return user
+
+    async def update_status(self,current_user: AuthenticatedUser,user_id: UUID,payload: UserStatusUpdateRequest):
+        user = await self._get_user_or_404(user_id)
+        if user.id == current_user.id and not payload.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="You cannot deactivate your own account",
+            )
+        if user.deleted_at is not None and payload.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Restore the user before activating the account",
+            )
+        if (
+            user.role is not None
+            and user.role.role_type == UserRole.ADMIN.value
+            and user.is_active
+            and not payload.is_active
+            and user.deleted_at is None
+        ):
+            await self._ensure_another_active_admin_exists()
+
+        user.is_active = payload.is_active
+        if not payload.is_active:
+            await self._revoke_refresh_tokens(user.id)
+        await self.session.commit()
+        return user
+
+    async def soft_delete_user(
+        self, current_user: AuthenticatedUser, user_id: UUID
+    ) -> None:
+        user = await self._get_user_or_404(user_id)
+        if user.id == current_user.id:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="You cannot delete your own admin account",
+            )
+        if (
+            user.role is not None
+            and user.role.role_type == UserRole.ADMIN.value
+            and user.is_active
+            and user.deleted_at is None
+        ):
+            await self._ensure_another_active_admin_exists()
+
+        user.deleted_at = datetime.now(UTC)
+        user.is_active = False
+        await self._revoke_refresh_tokens(user.id)
+        await self.session.commit()
+
+    async def restore_user(self, user_id: UUID) -> User:
+        user = await self._get_user_or_404(user_id)
+        if user.deleted_at is None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="User is not deleted",
+            )
+        user.deleted_at = None
+        user.is_active = True
+        await self.session.commit()
+        return user
+
+    async def _get_user_or_404(self, user_id: UUID) -> User:
+        user = await self.repo.get_user_by_id(user_id)
+        if user is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
+            )
+        return user
+
+    async def _ensure_another_active_admin_exists(self) -> None:
+        if await self.repo.count_active_admins() <= 1:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="The last active admin cannot be demoted or deactivated",
+            )
+
+    async def _revoke_refresh_tokens(self, user_id: UUID) -> None:
+        await self.session.execute(
+            update(RefreshToken)
+            .where(
+                RefreshToken.user_id == user_id,
+                RefreshToken.revoked_at.is_(None),
+            )
+            .values(revoked_at=datetime.now(UTC))
+        )
+
+    @staticmethod
+    def _account_unavailable() -> HTTPException:
+        return HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="User account is inactive or unavailable",
+        )
