@@ -57,10 +57,9 @@ class AuthService:
         access_token, expires_in = create_access_token(user.id, user.email)
         raw_refresh, token_hash, refresh_expires_at = generate_refresh_token()
 
-        async with self.session.begin():
-            self.repo.add_refresh_token(
+        self.repo.add_refresh_token(
                 RefreshToken(user_id=user.id,token_hash=token_hash,expires_at=refresh_expires_at)
-            )
+                )
 
         return TokenResponse(
             access_token=access_token,
