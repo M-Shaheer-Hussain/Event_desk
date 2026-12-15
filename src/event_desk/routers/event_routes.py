@@ -132,7 +132,7 @@ async def complete_event(
     service: EventService = Depends(get_event_service)  #noqa
 ):
     return await service.complete_event(current_user, event_id)
-
+Updated event_routes.py to pass BackgroundTasks to the event cancellation service.
 
 @event_router.delete("/{event_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def soft_delete_event(
