@@ -22,17 +22,15 @@ admin_category_router = APIRouter(prefix="/admin/categories", tags=["Admin categ
 
 
 def get_category_service(
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = Depends(get_db_session),    #noqa
 ) -> CategoryService:
     return CategoryService(session)
 
 
 @category_router.get("", response_model=list[CategoryResponse])
 async def list_categories(
-    current_user: AuthenticatedUser = Depends(
-        require_permissions("events:view_published")
-    ),
-    service: CategoryService = Depends(get_category_service),
+    current_user: AuthenticatedUser = Depends(require_permissions("events:view_published")),    #noqa
+    service: CategoryService = Depends(get_category_service),   #noqa
 ):
     return await service.list_categories()
 
@@ -42,8 +40,8 @@ async def list_categories(
 )
 async def create_category(
     payload: CategoryCreateRequest,
-    current_user: AuthenticatedUser = Depends(require_roles(UserRole.ADMIN)),
-    service: CategoryService = Depends(get_category_service),
+    current_user: AuthenticatedUser = Depends(require_roles(UserRole.ADMIN)),   #noqa
+    service: CategoryService = Depends(get_category_service),   #noqa
 ):
     return await service.create_category(payload)
 
@@ -52,8 +50,8 @@ async def create_category(
 async def update_category(
     category_id: UUID,
     payload: CategoryUpdateRequest,
-    current_user: AuthenticatedUser = Depends(require_roles(UserRole.ADMIN)),
-    service: CategoryService = Depends(get_category_service),
+    current_user: AuthenticatedUser = Depends(require_roles(UserRole.ADMIN)),   #noqa
+    service: CategoryService = Depends(get_category_service),   #noqa
 ):
     return await service.update_category(category_id, payload)
 
@@ -63,8 +61,8 @@ async def update_category(
 )
 async def delete_category(
     category_id: UUID,
-    current_user: AuthenticatedUser = Depends(require_roles(UserRole.ADMIN)),
-    service: CategoryService = Depends(get_category_service),
+    current_user: AuthenticatedUser = Depends(require_roles(UserRole.ADMIN)),   #noqa
+    service: CategoryService = Depends(get_category_service),   #noqa
 ):
     await service.delete_category(category_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
