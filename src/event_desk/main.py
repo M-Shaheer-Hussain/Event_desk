@@ -14,8 +14,8 @@ from src.event_desk.models.role import Role
 from src.event_desk.models.role_permission import RolePermission
 from src.event_desk.models.roles_enum import ROLE_PERMISSION_KEYS, UserRole
 from src.event_desk.models.user import User
-from src.event_desk.routers.auth_routes import router as auth_router
 from src.event_desk.routers.audit_log_routes import audit_log_router
+from src.event_desk.routers.auth_routes import router as auth_router
 from src.event_desk.routers.booking_routes import booking_router
 from src.event_desk.routers.category_routes import (
     admin_category_router,
