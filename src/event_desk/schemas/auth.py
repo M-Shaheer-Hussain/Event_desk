@@ -33,9 +33,11 @@ class RegisterRequest(BaseModel):
 
     @field_validator("role")
     @classmethod
-    def prevent_public_admin_signup(cls, value: UserRole):
-        if value == UserRole.ADMIN:
-            raise ValueError("Admin accounts must be assigned by an admin")
+    def restrict_public_signup_to_attendees(cls, value: UserRole):
+        if value != UserRole.ATTENDEE:
+            raise ValueError(
+                "Only attendees can register. An admin must assign the organizer role."
+            )
         return value
 
     @field_validator("password")
