@@ -7,13 +7,14 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from src.event_desk.core.config import settings
 from src.event_desk.database.database import Base
+from src.event_desk.models.booking import Booking  # noqa: F401
 from src.event_desk.models.category import Category  # noqa: F401
 from src.event_desk.models.event import Event  # noqa: F401
-from src.event_desk.models.tag import Tag  # noqa: F401
 from src.event_desk.models.permission import Permission  # noqa: F401
 from src.event_desk.models.refresh_token import RefreshToken  # noqa: F401
 from src.event_desk.models.role import Role  # noqa: F401
 from src.event_desk.models.role_permission import RolePermission  # noqa: F401
+from src.event_desk.models.tag import Tag  # noqa: F401
 from src.event_desk.models.user import User  # noqa: F401
 
 config = context.config

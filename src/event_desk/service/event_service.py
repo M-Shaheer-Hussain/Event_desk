@@ -1,8 +1,10 @@
+import logging
 from datetime import UTC, datetime
 from math import ceil
 from uuid import UUID
 
 from fastapi import HTTPException, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.event_desk.dependencies.auth_dependencies import AuthenticatedUser
@@ -10,15 +12,21 @@ from src.event_desk.models.category import Category
 from src.event_desk.models.event import Event, EventStatus
 from src.event_desk.models.roles_enum import UserRole
 from src.event_desk.models.tag import Tag
+from src.event_desk.repositories.booking_repo import BookingRepository
 from src.event_desk.repositories.category_repo import CategoryRepository
 from src.event_desk.repositories.event_repo import EventRepository
 from src.event_desk.schemas.events import EventCreateRequest, EventUpdateRequest
+from src.event_desk.service.notification_service import send_notification
+from src.event_desk.service.realtime_manager import realtime_manager
+
+logger = logging.getLogger(__name__)
 
 
 class EventService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
         self.repo = EventRepository(session)
+        self.booking_repo = BookingRepository(session)
         self.category_repo = CategoryRepository(session)
 
     async def list_public_events(
@@ -110,6 +118,16 @@ class EventService:
             current_user, event_id, "events:edit_own", "events:edit_any"
         )
         update_fields = payload.model_fields_set
+        if "total_tickets" in update_fields and payload.total_tickets is not None:
+            booked_quantity = await self.booking_repo.get_active_ticket_count(event.id)
+            if payload.total_tickets < booked_quantity:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=(
+                        "Ticket capacity cannot be lower than the number of "
+                        "tickets already booked"
+                    ),
+                )
 
         for field_name in (
             "title",
@@ -161,9 +179,22 @@ class EventService:
                 status_code=status.HTTP_409_CONFLICT,
                 detail="A completed event cannot be cancelled",
             )
+        booked_user_ids = await self.booking_repo.list_active_user_ids_for_event(
+            event.id
+        )
         event.status = EventStatus.CANCELLED
         await self.session.commit()
         await self.session.refresh(event, attribute_names=["updated_at"])
+        message = f"The event '{event.title}' has been cancelled."
+        for user_id in booked_user_ids:
+            try:
+                await send_notification(user_id, message)
+            except Exception:
+                logger.exception("Could not create cancellation notice for %s", user_id)
+            try:
+                await realtime_manager.send_user_notification(user_id, message)
+            except Exception:
+                logger.exception("Could not deliver cancellation notice to %s", user_id)
         return event
 
     async def complete_event(
@@ -203,7 +234,7 @@ class EventService:
         own_permission: str,
         any_permission: str,
     ) -> Event:
-        event = await self.repo.get_by_id(event_id)
+        event = await self.repo.get_by_id(event_id, for_update=True)
         if event is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -231,14 +262,33 @@ class EventService:
         return categories
 
     async def _resolve_tags(self, names: list[str]) -> list[Tag]:
+        if not names:
+            return []
+
         existing_tags = await self.repo.get_tags_by_names(names)
         tags_by_name = {tag.name.casefold(): tag for tag in existing_tags}
+
+        missing_names: list[str] = []
+        seen_missing: set[str] = set()
         for name in names:
             normalized_name = name.casefold()
-            if normalized_name not in tags_by_name:
-                tag = Tag(name=name)
-                self.session.add(tag)
-                tags_by_name[normalized_name] = tag
+            if normalized_name not in tags_by_name and normalized_name not in seen_missing:
+                seen_missing.add(normalized_name)
+                missing_names.append(name)
+
+        for name in missing_names:
+            try:
+                async with self.session.begin_nested():
+                    tag = Tag(name=name)
+                    self.session.add(tag)
+                    await self.session.flush()
+                tags_by_name[name.casefold()] = tag
+            except IntegrityError:
+                refetched = await self.repo.get_tags_by_names([name])
+                if not refetched:
+                    raise
+                tags_by_name[name.casefold()] = refetched[0]
+
         return [tags_by_name[name.casefold()] for name in names]
 
     @staticmethod

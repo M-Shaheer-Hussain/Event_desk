@@ -14,7 +14,12 @@ class EventRepository:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    async def get_by_id(self, event_id: UUID, include_deleted: bool = False):
+    async def get_by_id(
+        self,
+        event_id: UUID,
+        include_deleted: bool = False,
+        for_update: bool = False,
+    ):
         query = (
             select(Event)
             .options(selectinload(Event.categories), selectinload(Event.tags))
@@ -22,6 +27,8 @@ class EventRepository:
         )
         if not include_deleted:
             query = query.where(Event.deleted_at.is_(None))
+        if for_update:
+            query = query.with_for_update()
         result = await self.session.scalars(query)
         return result.one_or_none()
 
