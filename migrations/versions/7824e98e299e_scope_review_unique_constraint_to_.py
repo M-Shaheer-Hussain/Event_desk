@@ -5,15 +5,15 @@ Revises: 5cf80ddd9e35
 Create Date: 2026-12-16 19:38:12.279447
 """
 
-from typing import Sequence, Union
+from typing import Sequence, Union  #noqa
 
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 
 revision: str = "7824e98e299e"
-down_revision: Union[str, None] = "5cf80ddd9e35"
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: Union[str, None] = "5cf80ddd9e35"    #noqa
+branch_labels: Union[str, Sequence[str], None] = None   #noqa
+depends_on: Union[str, Sequence[str], None] = None  #noqa
 
 
 def upgrade() -> None:

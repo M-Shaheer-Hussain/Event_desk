@@ -66,12 +66,21 @@ class CategoryService:
         return category
 
     async def delete_category(self, category_id: UUID) -> None:
-        category = await self._get_active_category(category_id)
+        category = await self._get_active_category(category_id, for_update=True)
+        if await self.repo.has_active_events(category_id):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Cannot delete a category that is assigned to active events",
+            )
         category.deleted_at = datetime.now(UTC)
         await self.session.commit()
 
-    async def _get_active_category(self, category_id: UUID) -> Category:
-        category = await self.repo.get_active_by_id(category_id)
+    async def _get_active_category(
+        self, category_id: UUID, for_update: bool = False
+    ) -> Category:
+        category = await self.repo.get_active_by_id(
+            category_id, for_update=for_update
+        )
         if category is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
