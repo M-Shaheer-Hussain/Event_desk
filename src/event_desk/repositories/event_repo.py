@@ -83,8 +83,7 @@ class EventRepository:
             )
             .order_by(Event.created_at.desc())
         )
-        #using unique here because we dont want copies of same organizer.
-        return list(result.unique().all())
+        return list(result.all())
 
     async def list_all_active(self):
         result = await self.session.scalars(
@@ -93,7 +92,7 @@ class EventRepository:
             .where(Event.deleted_at.is_(None))
             .order_by(Event.created_at.desc())
         )
-        return list(result.unique().all())
+        return list(result.all())
 
     async def get_tags_by_names(self, names: list[str]) -> list[Tag]:
         if not names:
