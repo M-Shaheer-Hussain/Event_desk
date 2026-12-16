@@ -69,42 +69,22 @@ class AuthService:
         async with self.session.begin():
             user = await self.repo.get_user_by_email(payload.email)
 
-        if user is None or not user.is_active or user.deleted_at is not None:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid username or password",
-            )
+            if user:
+                password_hash = user.hashed_password
+            else:
+                raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid Username or Password")
+        
+            is_valid = await verify_password(payload.password, password_hash)
 
-        if not await verify_password(payload.password, user.hashed_password):
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid username or password",
-            )
+            if not is_valid:
+                raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,detail="Invalid Username or Password")
 
-        async with self.session.begin():
-            current_user = await self.repo.get_user_by_id_for_update(user.id)
-            if (
-                current_user is None
-                or not current_user.is_active
-                or current_user.deleted_at is not None
-                or current_user.hashed_password != user.hashed_password
-            ):
-                raise HTTPException(
-                    status_code=status.HTTP_401_UNAUTHORIZED,
-                    detail="Invalid username or password",
-                )
-
-            access_token, expires_in = create_access_token(
-                current_user.id, current_user.email
-            )
+            access_token, expires_in = create_access_token(user.id, user.email)
             raw_refresh, token_hash, refresh_expires_at = generate_refresh_token()
+
             self.repo.add_refresh_token(
-                RefreshToken(
-                    user_id=current_user.id,
-                    token_hash=token_hash,
-                    expires_at=refresh_expires_at,
-                )
-            )
+                    RefreshToken(user_id=user.id,token_hash=token_hash,expires_at=refresh_expires_at)
+                    )
 
         return TokenResponse(
             access_token=access_token,
