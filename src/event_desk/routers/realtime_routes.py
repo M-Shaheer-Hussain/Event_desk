@@ -8,8 +8,6 @@ from src.event_desk.core.security import decode_access_token
 from src.event_desk.database.database import AsyncSessionLocal
 from src.event_desk.models.booking import Booking
 from src.event_desk.models.event import Event, EventStatus
-from src.event_desk.models.role import Role
-from src.event_desk.models.role_permission import RolePermission
 from src.event_desk.models.user import User
 from src.event_desk.service.realtime_manager import realtime_manager
 
