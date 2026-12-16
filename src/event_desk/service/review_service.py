@@ -102,6 +102,7 @@ class ReviewService:
         if "comment" in payload.model_fields_set and payload.comment is not None:
             review.comment = payload.comment
         await self.session.commit()
+        await self.session.refresh(review, attribute_names=["updated_at"])
         return review
 
     async def delete_review(
