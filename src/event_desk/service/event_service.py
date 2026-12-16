@@ -3,6 +3,7 @@ from math import ceil
 from uuid import UUID
 
 from fastapi import BackgroundTasks, HTTPException, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.event_desk.dependencies.auth_dependencies import AuthenticatedUser
@@ -259,14 +260,33 @@ class EventService:
         return categories
 
     async def _resolve_tags(self, names: list[str]) -> list[Tag]:
+        if not names:
+            return []
+
         existing_tags = await self.repo.get_tags_by_names(names)
         tags_by_name = {tag.name.casefold(): tag for tag in existing_tags}
+
+        missing_names: list[str] = []
+        seen_missing: set[str] = set()
         for name in names:
             normalized_name = name.casefold()
-            if normalized_name not in tags_by_name:
-                tag = Tag(name=name)
-                self.session.add(tag)
-                tags_by_name[normalized_name] = tag
+            if normalized_name not in tags_by_name and normalized_name not in seen_missing:
+                seen_missing.add(normalized_name)
+                missing_names.append(name)
+
+        for name in missing_names:
+            try:
+                async with self.session.begin_nested():
+                    tag = Tag(name=name)
+                    self.session.add(tag)
+                    await self.session.flush()
+                tags_by_name[name.casefold()] = tag
+            except IntegrityError:
+                refetched = await self.repo.get_tags_by_names([name])
+                if not refetched:
+                    raise
+                tags_by_name[name.casefold()] = refetched[0]
+
         return [tags_by_name[name.casefold()] for name in names]
 
     @staticmethod

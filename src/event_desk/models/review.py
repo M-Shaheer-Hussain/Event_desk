@@ -6,9 +6,10 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Index,
     String,
-    UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -25,7 +26,13 @@ class Review(Base):
     __table_args__ = (
         CheckConstraint("rating >= 1 AND rating <= 5", name="ck_reviews_rating_range"),
         CheckConstraint("length(trim(comment)) > 0", name="ck_reviews_comment_not_blank"),
-        UniqueConstraint("user_id", "event_id", name="uq_reviews_user_event"),
+        Index(
+            "uq_reviews_user_event_active",
+            "user_id",
+            "event_id",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+        )
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
