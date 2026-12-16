@@ -1,8 +1,8 @@
 from datetime import datetime
-from typing import Any, TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, ForeignKey, JSON, String, func
+from sqlalchemy import JSON, DateTime, ForeignKey, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.event_desk.database.database import Base
@@ -27,4 +27,6 @@ class AuditLog(Base):
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
 
+    #actor can be None for system generated actions/background tasks/user no longer exists, for scalable system :)
+    
     actor: Mapped["User | None"] = relationship()
