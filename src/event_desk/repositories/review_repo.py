@@ -36,6 +36,7 @@ class ReviewRepository:
             select(Review).where(
                 Review.user_id == user_id,
                 Review.event_id == event_id,
+                Review.deleted_at.is_(None),
             )
         )
 
