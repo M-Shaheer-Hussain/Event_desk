@@ -103,6 +103,7 @@ class EventService:
             tags=tags,
         )
         self.session.add(event)
+        await self.session.flush()
         self.session.add(
             AuditLog(
                 actor_user_id=current_user.id,
