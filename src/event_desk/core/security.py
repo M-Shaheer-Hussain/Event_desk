@@ -7,7 +7,7 @@ from uuid import UUID
 import jwt
 from pwdlib import PasswordHash
 
-from event_desk.core.config import settings
+from src.event_desk.core.config import settings
 
 password_hasher = PasswordHash.recommended()
 
