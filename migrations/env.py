@@ -12,6 +12,8 @@ from src.event_desk.models.category import Category  # noqa: F401
 from src.event_desk.models.event import Event  # noqa: F401
 from src.event_desk.models.permission import Permission  # noqa: F401
 from src.event_desk.models.refresh_token import RefreshToken  # noqa: F401
+from src.event_desk.models.review import Review  # noqa: F401
+from src.event_desk.models.review_reply import ReviewReply  # noqa: F401
 from src.event_desk.models.role import Role  # noqa: F401
 from src.event_desk.models.role_permission import RolePermission  # noqa: F401
 from src.event_desk.models.tag import Tag  # noqa: F401

@@ -71,24 +71,23 @@ class BookingService:
         booking = await self.repo.get_booking_by_id(booking.id)
         return {"booking": booking, "remaining_tickets": remaining_tickets}
 
+
     async def cancel_booking(
         self, current_user: AuthenticatedUser, booking_id: UUID
     ) -> int:
-        booking = await self.repo.get_booking_by_id(booking_id)
-        if booking is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Booking not found",
-            )
-        self._authorize_cancellation(current_user, booking.user_id)
-
         try:
-            event = await self.repo.get_event_for_update(booking.event_id)
-            if event is None:
+            event = await self.repo.get_event_for_booking_update(booking_id)
+            if event is None or event.deleted_at is not None:
                 raise HTTPException(
                     status_code=status.HTTP_404_NOT_FOUND,
-                    detail="Event not found",
+                    detail="Booking not found",
                 )
+            if event.status == EventStatus.CANCELLED:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Bookings cannot be cancelled for a cancelled event",
+                )
+
             booking = await self.repo.get_booking_by_id(booking_id, for_update=True)
             if booking is None:
                 raise HTTPException(
@@ -96,6 +95,7 @@ class BookingService:
                     detail="Booking not found",
                 )
             self._authorize_cancellation(current_user, booking.user_id)
+
             booking.deleted_at = datetime.now(UTC)
             await self.session.flush()
             booked_quantity = await self.repo.get_active_ticket_count(event.id)
