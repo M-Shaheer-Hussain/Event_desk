@@ -108,6 +108,11 @@ class BookingService:
                     status_code=status.HTTP_409_CONFLICT,
                     detail="Bookings cannot be cancelled for a cancelled event",
                 )
+            if event.status == EventStatus.COMPLETED:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Bookings cannot be cancelled for a completed event",
+                )
 
             booking = await self.repo.get_booking_by_id(booking_id, for_update=True)
             if booking is None:
