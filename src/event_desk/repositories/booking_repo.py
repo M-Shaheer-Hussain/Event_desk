@@ -91,3 +91,14 @@ class BookingRepository:
             .limit(page_size)
         )
         return list(result.all()), int(total or 0)
+
+    async def get_event_for_booking_update(self, booking_id: UUID) -> Event | None:
+        return await self.session.scalar(
+            select(Event)
+            .join(Booking, Booking.event_id == Event.id)
+            .where(
+                Booking.id == booking_id,
+                Booking.deleted_at.is_(None),
+            )
+            .with_for_update(of=Event)
+        )
