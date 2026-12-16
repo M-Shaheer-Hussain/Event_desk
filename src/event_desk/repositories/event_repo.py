@@ -60,7 +60,7 @@ class EventRepository:
             select(func.count(Event.id)).where(*filters)
         )
 
-        sort_column = Event.starts_at if sort_by == "date" else Event.ticket_price
+        sort_column = Event.starts_at if sort_by.strip().lower() == "date" else Event.ticket_price
         ordering = sort_column.asc() if sort_order == "asc" else sort_column.desc()
         query = (
             select(Event)
