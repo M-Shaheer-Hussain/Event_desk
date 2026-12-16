@@ -83,6 +83,7 @@ class EventRepository:
             )
             .order_by(Event.created_at.desc())
         )
+        #using unique here because we dont want copies of same organizer.
         return list(result.unique().all())
 
     async def list_all_active(self):
