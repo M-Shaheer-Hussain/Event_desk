@@ -13,7 +13,6 @@ from src.event_desk.models.refresh_token import RefreshToken
 from src.event_desk.models.role import Role
 from src.event_desk.models.role_permission import RolePermission
 from src.event_desk.models.roles_enum import UserRole
-from src.event_desk.models.user import User
 from src.event_desk.repositories.user_repo import AuthRepository
 from src.event_desk.schemas.users import (
     PasswordChangeRequest,
@@ -36,13 +35,6 @@ class UserService:
 
     async def update_profile(self, current_user: AuthenticatedUser, payload: ProfileUpdateRequest):
         user = await self.get_profile(current_user)
-        return await self._apply_profile_update(user, payload)
-
-    async def update_user_profile(self, user_id: UUID, payload: ProfileUpdateRequest):
-        user = await self._get_user_or_404(user_id)
-        return await self._apply_profile_update(user, payload)
-
-    async def _apply_profile_update(self, user: User, payload: ProfileUpdateRequest):
         if payload.full_name is not None:
             user.full_name = payload.full_name
         if payload.email is not None:
