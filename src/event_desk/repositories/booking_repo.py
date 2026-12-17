@@ -1,6 +1,7 @@
+from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -36,6 +37,18 @@ class BookingRepository:
             .distinct()
         )
         return list(result.all())
+
+    async def cancel_active_bookings_for_event(
+        self, event_id: UUID, deleted_at: datetime
+    ) -> None:
+        await self.session.execute(
+            update(Booking)
+            .where(
+                Booking.event_id == event_id,
+                Booking.deleted_at.is_(None),
+            )
+            .values(deleted_at=deleted_at)
+        )
 
     async def add_booking(self, booking: Booking) -> None:
         self.session.add(booking)

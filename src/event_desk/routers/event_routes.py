@@ -138,8 +138,9 @@ async def complete_event(
 @event_router.delete("/{event_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def soft_delete_event(
     event_id: UUID,
+    background_tasks: BackgroundTasks,
     current_user: AuthenticatedUser = Depends(get_current_user),    #noqa
     service: EventService = Depends(get_event_service)  #noqa
 ):
-    await service.soft_delete_event(current_user, event_id)
+    await service.soft_delete_event(current_user, event_id, background_tasks)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

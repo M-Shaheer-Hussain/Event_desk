@@ -44,6 +44,11 @@ class BookingService:
                     status_code=status.HTTP_409_CONFLICT,
                     detail="Tickets can only be booked for published events",
                 )
+            if event.starts_at <= datetime.now(UTC):
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Tickets cannot be booked after the event has started",
+                )
 
             booked_quantity = await self.repo.get_active_ticket_count(event_id)
             remaining_tickets = event.total_tickets - booked_quantity
