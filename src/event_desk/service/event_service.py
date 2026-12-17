@@ -239,13 +239,32 @@ class EventService:
         return event
 
     async def soft_delete_event(
-        self, current_user: AuthenticatedUser, event_id: UUID
+        self,
+        current_user: AuthenticatedUser,
+        event_id: UUID,
+        background_tasks: BackgroundTasks,
     ) -> None:
         event = await self._get_manageable_event(
             current_user, event_id, "events:edit_own", "events:edit_any"
         )
-        event.deleted_at = datetime.now(UTC)
+        now = datetime.now(UTC)
+        booked_user_ids: list[UUID] = []
+        if event.status != EventStatus.COMPLETED:
+            if event.status != EventStatus.CANCELLED:
+                booked_user_ids = await self.booking_repo.list_active_user_ids_for_event(
+                    event.id
+                )
+            await self.booking_repo.cancel_active_bookings_for_event(event.id, now)
+        event.deleted_at = now
         await self.session.commit()
+        if booked_user_ids:
+            message = f"The event '{event.title}' has been cancelled."
+            background_tasks.add_task(
+                send_notifications_bulk,
+                booked_user_ids,
+                message,
+                NotificationType.EVENT,
+            )
 
     async def _get_manageable_event(
         self,

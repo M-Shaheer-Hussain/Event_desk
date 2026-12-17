@@ -1,4 +1,5 @@
 .env
+Frontend/
 
 # Python-generated files
 __pycache__/
@@ -13,5 +14,6 @@ wheels/
 
 
 *.png
+!erd/Final_ERD.png
 .env
 .vscode/*.db
