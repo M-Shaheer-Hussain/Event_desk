@@ -10,6 +10,7 @@ from src.event_desk.database.database import Base
 from src.event_desk.models.booking import Booking  # noqa: F401
 from src.event_desk.models.category import Category  # noqa: F401
 from src.event_desk.models.event import Event  # noqa: F401
+from src.event_desk.models.notification import Notification  # noqa: F401
 from src.event_desk.models.permission import Permission  # noqa: F401
 from src.event_desk.models.refresh_token import RefreshToken  # noqa: F401
 from src.event_desk.models.review import Review  # noqa: F401

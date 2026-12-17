@@ -2,7 +2,15 @@ from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+    Query,
+    Response,
+    status,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.event_desk.database.database import get_db_session
@@ -110,10 +118,11 @@ async def publish_event(
 @event_router.post("/{event_id}/cancel", response_model=EventResponse)
 async def cancel_event(
     event_id: UUID,
+    background_tasks: BackgroundTasks,
     current_user: AuthenticatedUser = Depends(get_current_user),    #noqa
     service: EventService = Depends(get_event_service), #noqa
 ):
-    return await service.cancel_event(current_user, event_id)
+    return await service.cancel_event(current_user, event_id, background_tasks)
 
 
 @event_router.post("/{event_id}/complete", response_model=EventResponse)
@@ -123,8 +132,6 @@ async def complete_event(
     service: EventService = Depends(get_event_service)  #noqa
 ):
     return await service.complete_event(current_user, event_id)
-
-
 @event_router.delete("/{event_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def soft_delete_event(
     event_id: UUID,

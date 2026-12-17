@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.event_desk.database.database import get_db_session
@@ -47,10 +47,13 @@ async def list_event_reviews(
 async def create_review(
     event_id: UUID,
     payload: ReviewCreateRequest,
+    background_tasks: BackgroundTasks,
     current_user: AuthenticatedUser = Depends(get_current_user),    #noqa
     service: ReviewService = Depends(get_review_service),   #noqa
 ):
-    return await service.create_review(current_user, event_id, payload)
+    return await service.create_review(
+        current_user, event_id, payload, background_tasks
+    )
 
 
 @review_router.patch("/reviews/{review_id}", response_model=ReviewResponse)
@@ -83,7 +86,10 @@ async def delete_review(
 async def create_review_reply(
     review_id: UUID,
     payload: ReviewReplyCreateRequest,
+    background_tasks: BackgroundTasks,
     current_user: AuthenticatedUser = Depends(get_current_user),    #noqa
     service: ReviewService = Depends(get_review_service),   #noqa
 ):
-    return await service.create_reply(current_user, review_id, payload)
+    return await service.create_reply(
+        current_user, review_id, payload, background_tasks
+    )

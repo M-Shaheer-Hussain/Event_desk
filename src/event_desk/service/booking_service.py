@@ -3,12 +3,13 @@ from datetime import UTC, datetime
 from math import ceil
 from uuid import UUID
 
-from fastapi import HTTPException, status
+from fastapi import BackgroundTasks, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.event_desk.dependencies.auth_dependencies import AuthenticatedUser
 from src.event_desk.models.booking import Booking
 from src.event_desk.models.event import EventStatus
+from src.event_desk.models.notification import NotificationType
 from src.event_desk.repositories.booking_repo import BookingRepository
 from src.event_desk.schemas.bookings import BookingCreateRequest
 from src.event_desk.service.notification_service import send_notification
@@ -27,6 +28,7 @@ class BookingService:
         current_user: AuthenticatedUser,
         event_id: UUID,
         payload: BookingCreateRequest,
+        background_tasks: BackgroundTasks,
     ) -> dict:
         self._require_permission(current_user, "bookings:create")
         try:
@@ -64,16 +66,21 @@ class BookingService:
             raise
 
         await self._publish_ticket_availability(event_id, remaining_tickets)
-        await self._notify_user(
+        background_tasks.add_task(
+            send_notification,
             current_user.id,
             f"Your booking for {event.title} is confirmed ({payload.quantity} tickets).",
+            NotificationType.BOOKING,
         )
         booking = await self.repo.get_booking_by_id(booking.id)
         return {"booking": booking, "remaining_tickets": remaining_tickets}
 
 
     async def cancel_booking(
-        self, current_user: AuthenticatedUser, booking_id: UUID
+        self,
+        current_user: AuthenticatedUser,
+        booking_id: UUID,
+        background_tasks: BackgroundTasks,
     ) -> int:
         try:
             event = await self.repo.get_event_for_booking_update(booking_id)
@@ -106,9 +113,11 @@ class BookingService:
             raise
 
         await self._publish_ticket_availability(event.id, remaining_tickets)
-        await self._notify_user(
+        background_tasks.add_task(
+            send_notification,
             booking.user_id,
             f"Your booking for {event.title} has been cancelled.",
+            NotificationType.BOOKING,
         )
         return remaining_tickets
 
@@ -136,16 +145,6 @@ class BookingService:
             )
         except Exception:
             logger.exception("Could not broadcast ticket availability for %s", event_id)
-
-    async def _notify_user(self, user_id: UUID, message: str) -> None:
-        try:
-            await send_notification(user_id, message)
-        except Exception:
-            logger.exception("Could not create notification for user %s", user_id)
-        try:
-            await realtime_manager.send_user_notification(user_id, message)
-        except Exception:
-            logger.exception("Could not deliver live notification to user %s", user_id)
 
     @staticmethod
     def _authorize_cancellation(

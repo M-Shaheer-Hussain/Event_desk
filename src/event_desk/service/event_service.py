@@ -1,25 +1,22 @@
-import logging
 from datetime import UTC, datetime
 from math import ceil
 from uuid import UUID
 
-from fastapi import HTTPException, status
+from fastapi import BackgroundTasks, HTTPException, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.event_desk.dependencies.auth_dependencies import AuthenticatedUser
 from src.event_desk.models.category import Category
 from src.event_desk.models.event import Event, EventStatus
+from src.event_desk.models.notification import NotificationType
 from src.event_desk.models.roles_enum import UserRole
 from src.event_desk.models.tag import Tag
 from src.event_desk.repositories.booking_repo import BookingRepository
 from src.event_desk.repositories.category_repo import CategoryRepository
 from src.event_desk.repositories.event_repo import EventRepository
 from src.event_desk.schemas.events import EventCreateRequest, EventUpdateRequest
-from src.event_desk.service.notification_service import send_notification
-from src.event_desk.service.realtime_manager import realtime_manager
-
-logger = logging.getLogger(__name__)
+from src.event_desk.service.notification_service import send_notifications_bulk
 
 
 class EventService:
@@ -167,7 +164,10 @@ class EventService:
         return event
 
     async def cancel_event(
-        self, current_user: AuthenticatedUser, event_id: UUID
+        self,
+        current_user: AuthenticatedUser,
+        event_id: UUID,
+        background_tasks: BackgroundTasks,
     ) -> Event:
         event = await self._get_manageable_event(
             current_user, event_id, "events:cancel_own", "events:cancel_any"
@@ -185,16 +185,14 @@ class EventService:
         event.status = EventStatus.CANCELLED
         await self.session.commit()
         await self.session.refresh(event, attribute_names=["updated_at"])
-        message = f"The event '{event.title}' has been cancelled."
-        for user_id in booked_user_ids:
-            try:
-                await send_notification(user_id, message)
-            except Exception:
-                logger.exception("Could not create cancellation notice for %s", user_id)
-            try:
-                await realtime_manager.send_user_notification(user_id, message)
-            except Exception:
-                logger.exception("Could not deliver cancellation notice to %s", user_id)
+        if booked_user_ids:
+            message = f"The event '{event.title}' has been cancelled."
+            background_tasks.add_task(
+                send_notifications_bulk,
+                booked_user_ids,
+                message,
+                NotificationType.EVENT,
+            )
         return event
 
     async def complete_event(
