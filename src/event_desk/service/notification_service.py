@@ -173,6 +173,7 @@ class NotificationService:
         notification = await self.repo.get_for_user(
             notification_id=notification_id,
             user_id=current_user.id,
+            for_update=True,
         )
         if notification is None:
             raise HTTPException(
