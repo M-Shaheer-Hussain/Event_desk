@@ -2,7 +2,6 @@ from sqlalchemy import Column, ForeignKey, Table
 
 from src.event_desk.database.database import Base
 
-
 event_tags = Table(
     "event_tags",
     Base.metadata,
