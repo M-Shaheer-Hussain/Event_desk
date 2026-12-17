@@ -9,7 +9,10 @@ from src.event_desk.models.notification import NotificationType
 from src.event_desk.repositories.event_maintenance_repo import (
     EventMaintenanceRepository,
 )
-from src.event_desk.service.notification_service import send_notification
+from src.event_desk.service.notification_service import (
+    deliver_live_notifications,
+    stage_notifications,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +25,7 @@ class EventMaintenanceService:
         now = datetime.now(UTC)
         reminder_cutoff = now + REMINDER_LEAD_TIME
         reminders: list[tuple[UUID, str]] = []
+        reminder_event_count = 0
 
         async with AsyncSessionLocal() as session:
             repo = EventMaintenanceRepository(session)
@@ -36,8 +40,17 @@ class EventMaintenanceService:
                         f"Reminder: '{event.title}' starts at "
                         f"{event.starts_at.isoformat()}."
                     )
-                    for attendee_id in attendee_ids:
-                        reminders.append((attendee_id, message))
+                    queued_user_ids = stage_notifications(
+                        session,
+                        attendee_ids,
+                        message,
+                        NotificationType.EVENT,
+                    )
+                    if queued_user_ids:
+                        reminder_event_count += 1
+                        reminders.extend(
+                            (user_id, message) for user_id in queued_user_ids
+                        )
 
                 events_to_complete = await repo.get_events_due_for_completion(now)
                 for event in events_to_complete:
@@ -49,12 +62,14 @@ class EventMaintenanceService:
                 await session.rollback()
                 raise
 
-        for attendee_id, message in reminders:
-            await send_notification(
-                attendee_id,
-                message,
-                NotificationType.EVENT,
+        if reminders:
+            logger.info(
+                "Created %d %s reminder notifications across %d event(s)",
+                len(reminders),
+                NotificationType.EVENT.value,
+                reminder_event_count,
             )
+            await deliver_live_notifications(reminders)
 
     async def run_periodically(self) -> None:
         while True:

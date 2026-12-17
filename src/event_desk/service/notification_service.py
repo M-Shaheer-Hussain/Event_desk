@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Iterable
 from math import ceil
 from uuid import UUID
 
@@ -12,6 +13,43 @@ from src.event_desk.repositories.notification_repo import NotificationRepository
 from src.event_desk.service.realtime_manager import realtime_manager
 
 logger = logging.getLogger(__name__)
+
+DEFAULT_NOTIFICATION_BATCH_SIZE = 500
+
+
+def stage_notifications(
+    session: AsyncSession,
+    user_ids: Iterable[UUID],
+    message: str,
+    notification_type: NotificationType = NotificationType.EVENT,
+) -> list[UUID]:
+    unique_user_ids = list(dict.fromkeys(user_ids))
+    if not unique_user_ids:
+        return []
+
+    notifications = [
+        Notification(
+            user_id=user_id,
+            notification_type=notification_type,
+            message=message,
+        )
+        for user_id in unique_user_ids
+    ]
+    session.add_all(notifications)
+    return unique_user_ids
+
+
+async def deliver_live_notifications(
+    deliveries: Iterable[tuple[UUID, str]],
+) -> None:
+    for user_id, message in deliveries:
+        try:
+            await realtime_manager.send_user_notification(user_id, message)
+        except Exception:
+            logger.exception(
+                "Could not deliver live notification to user %s",
+                user_id,
+            )
 
 
 async def send_notification(
@@ -36,10 +74,7 @@ async def send_notification(
         logger.exception("Could not persist notification for user %s", user_id)
         return
 
-    try:
-        await realtime_manager.send_user_notification(user_id, message)
-    except Exception:
-        logger.exception("Could not deliver live notification to user %s", user_id)
+    await deliver_live_notifications([(user_id, message)])
 
     logger.info(
         "Created %s notification %s for user %s at %s",
@@ -48,6 +83,55 @@ async def send_notification(
         user_id,
         created_at,
     )
+
+
+async def send_notifications_bulk(
+    user_ids: Iterable[UUID],
+    message: str,
+    notification_type: NotificationType = NotificationType.EVENT,
+    batch_size: int = DEFAULT_NOTIFICATION_BATCH_SIZE,
+) -> None:
+    if batch_size < 1:
+        raise ValueError("batch_size must be at least 1")
+
+    unique_user_ids = list(dict.fromkeys(user_ids))
+    total = len(unique_user_ids)
+    if total == 0:
+        return
+
+    for start in range(0, total, batch_size):
+        chunk = unique_user_ids[start : start + batch_size]
+        batch_start = start + 1
+        batch_end = start + len(chunk)
+
+        try:
+            async with AsyncSessionLocal() as session:
+                stage_notifications(
+                    session,
+                    chunk,
+                    message,
+                    notification_type,
+                )
+                await session.commit()
+        except Exception:
+            logger.exception(
+                "Could not persist notification batch %d-%d of %d",
+                batch_start,
+                batch_end,
+                total,
+            )
+            continue
+
+        await deliver_live_notifications((user_id, message) for user_id in chunk)
+
+        logger.info(
+            "Created %d %s notifications (batch %d-%d of %d)",
+            len(chunk),
+            notification_type.value,
+            batch_start,
+            batch_end,
+            total,
+        )
 
 
 class NotificationService:
@@ -89,6 +173,7 @@ class NotificationService:
         notification = await self.repo.get_for_user(
             notification_id=notification_id,
             user_id=current_user.id,
+            for_update=True,
         )
         if notification is None:
             raise HTTPException(

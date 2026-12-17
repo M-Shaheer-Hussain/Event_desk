@@ -17,7 +17,7 @@ from src.event_desk.repositories.booking_repo import BookingRepository
 from src.event_desk.repositories.category_repo import CategoryRepository
 from src.event_desk.repositories.event_repo import EventRepository
 from src.event_desk.schemas.events import EventCreateRequest, EventUpdateRequest
-from src.event_desk.service.notification_service import send_notification
+from src.event_desk.service.notification_service import send_notifications_bulk
 
 
 class EventService:
@@ -207,11 +207,11 @@ class EventService:
         )
         await self.session.commit()
         await self.session.refresh(event, attribute_names=["updated_at"])
-        message = f"The event '{event.title}' has been cancelled."
-        for user_id in booked_user_ids:
+        if booked_user_ids:
+            message = f"The event '{event.title}' has been cancelled."
             background_tasks.add_task(
-                send_notification,
-                user_id,
+                send_notifications_bulk,
+                booked_user_ids,
                 message,
                 NotificationType.EVENT,
             )
