@@ -20,7 +20,7 @@ notification_router = APIRouter(prefix="/notifications", tags=["Notifications"])
 
 
 def get_notification_service(
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = Depends(get_db_session),    #noqa
 ) -> NotificationService:
     return NotificationService(session)
 
@@ -31,8 +31,8 @@ async def list_my_notifications(
     page_size: int = Query(default=20, ge=1, le=100),
     notification_type: NotificationType | None = None,
     is_read: bool | None = None,
-    current_user: AuthenticatedUser = Depends(get_current_user),
-    service: NotificationService = Depends(get_notification_service),
+    current_user: AuthenticatedUser = Depends(get_current_user),    #noqa
+    service: NotificationService = Depends(get_notification_service),   #noqa
 ):
     return await service.list_my_notifications(
         current_user,
@@ -49,8 +49,8 @@ async def list_my_notifications(
 async def update_notification_read_status(
     notification_id: UUID,
     payload: NotificationStatusUpdateRequest,
-    current_user: AuthenticatedUser = Depends(get_current_user),
-    service: NotificationService = Depends(get_notification_service),
+    current_user: AuthenticatedUser = Depends(get_current_user),    #noqa
+    service: NotificationService = Depends(get_notification_service),   #noqa
 ):
     return await service.set_read_status(
         current_user,
