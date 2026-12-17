@@ -60,7 +60,7 @@ class EventRepository:
             select(func.count(Event.id)).where(*filters)
         )
 
-        sort_column = Event.starts_at if sort_by == "date" else Event.ticket_price
+        sort_column = Event.starts_at if sort_by.strip().lower() == "date" else Event.ticket_price
         ordering = sort_column.asc() if sort_order == "asc" else sort_column.desc()
         query = (
             select(Event)
@@ -83,7 +83,7 @@ class EventRepository:
             )
             .order_by(Event.created_at.desc())
         )
-        return list(result.unique().all())
+        return list(result.all())
 
     async def list_all_active(self):
         result = await self.session.scalars(
@@ -92,7 +92,7 @@ class EventRepository:
             .where(Event.deleted_at.is_(None))
             .order_by(Event.created_at.desc())
         )
-        return list(result.unique().all())
+        return list(result.all())
 
     async def get_tags_by_names(self, names: list[str]) -> list[Tag]:
         if not names:

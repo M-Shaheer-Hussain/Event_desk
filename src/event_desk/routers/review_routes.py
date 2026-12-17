@@ -7,6 +7,7 @@ from src.event_desk.database.database import get_db_session
 from src.event_desk.dependencies.auth_dependencies import (
     AuthenticatedUser,
     get_current_user,
+    require_permissions,
 )
 from src.event_desk.schemas.reviews import (
     ReviewCreateRequest,
@@ -34,6 +35,7 @@ async def list_event_reviews(
     event_id: UUID,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
+    current_user: AuthenticatedUser = Depends(require_permissions("events:view_published")),    #noqa
     service: ReviewService = Depends(get_review_service),   #noqa
 ):
     return await service.list_event_reviews(event_id, page, page_size)

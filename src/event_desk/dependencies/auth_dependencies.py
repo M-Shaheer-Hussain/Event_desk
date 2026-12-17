@@ -76,7 +76,7 @@ async def get_current_user(
         ),
     )
 
-
+#we want to config allowed rules first and execute the authorization check later, when a request arrives
 def require_roles(*allowed_roles: UserRole):
     async def role_dependency(
         current_user: AuthenticatedUser = Depends(get_current_user),  # noqa: B008

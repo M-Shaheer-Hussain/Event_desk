@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.event_desk.core.security import hash_password, verify_password
 from src.event_desk.dependencies.auth_dependencies import AuthenticatedUser
+from src.event_desk.models.audit_log import AuditLog
 from src.event_desk.models.refresh_token import RefreshToken
 from src.event_desk.models.role import Role
 from src.event_desk.models.role_permission import RolePermission
@@ -74,6 +75,7 @@ class UserService:
 
     async def update_role(self,current_user: AuthenticatedUser,user_id: UUID,payload: UserRoleUpdateRequest):
         user = await self._get_user_or_404(user_id)
+        previous_role = user.role.role_type if user.role is not None else None
         if (
             payload.role == UserRole.ADMIN
             and (user.role is None or user.role.role_type != UserRole.ADMIN.value)
@@ -110,6 +112,21 @@ class UserService:
             user.role.role_permissions = [
                 RolePermission(permission=permission) for permission in permissions
             ]
+        if previous_role != payload.role.value:
+            self.session.add(
+                AuditLog(
+                    actor_user_id=current_user.id,
+                    actor_email=current_user.email,
+                    action="user.role_changed",
+                    entity_type="user",
+                    entity_id=user.id,
+                    details={
+                        "target_email": user.email,
+                        "previous_role": previous_role,
+                        "new_role": payload.role.value,
+                    },
+                )
+            )
         await self.session.commit()
         return user
 

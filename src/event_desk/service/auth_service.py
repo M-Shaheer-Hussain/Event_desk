@@ -79,6 +79,12 @@ class AuthService:
             if not is_valid:
                 raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,detail="Invalid Username or Password")
 
+            if not user.is_active or user.deleted_at is not None:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="User account is inactive or unavailable",
+                )
+
             access_token, expires_in = create_access_token(user.id, user.email)
             raw_refresh, token_hash, refresh_expires_at = generate_refresh_token()
 
