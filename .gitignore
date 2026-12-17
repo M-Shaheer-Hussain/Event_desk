@@ -14,5 +14,6 @@ wheels/
 
 
 *.png
+!erd/Final_ERD.png
 .env
 .vscode/*.db
