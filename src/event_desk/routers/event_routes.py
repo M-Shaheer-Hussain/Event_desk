@@ -103,10 +103,11 @@ async def get_published_event(
 async def update_event(
     event_id: UUID,
     payload: EventUpdateRequest,
+    background_tasks: BackgroundTasks,
     current_user: AuthenticatedUser = Depends(get_current_user),    #noqa
     service: EventService = Depends(get_event_service)  #noqa
 ):
-    return await service.update_event(current_user, event_id, payload)
+    return await service.update_event(current_user, event_id, payload, background_tasks)
 
 
 @event_router.post("/{event_id}/publish", response_model=EventResponse)

@@ -120,11 +120,28 @@ class EventService:
         current_user: AuthenticatedUser,
         event_id: UUID,
         payload: EventUpdateRequest,
+        background_tasks: BackgroundTasks,
     ) -> Event:
         event = await self._get_manageable_event(
             current_user, event_id, "events:edit_own", "events:edit_any"
         )
+        if event.status in (EventStatus.CANCELLED, EventStatus.COMPLETED):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Cancelled or completed events cannot be edited",
+            )
+
         update_fields = payload.model_fields_set
+        if (
+            "starts_at" in update_fields
+            and payload.starts_at is not None
+            and payload.starts_at <= datetime.now(UTC)
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Event start time must be in the future",
+            )
+
         if "total_tickets" in update_fields and payload.total_tickets is not None:
             booked_quantity = await self.booking_repo.get_active_ticket_count(event.id)
             if payload.total_tickets < booked_quantity:
@@ -136,7 +153,14 @@ class EventService:
                     ),
                 )
 
+        material_labels = {
+            "title": "title",
+            "venue": "venue",
+            "starts_at": "start time",
+            "ticket_price": "ticket price",
+        }
         changed_fields: list[str] = []
+        changed_material_fields: list[str] = []
         for field_name in (
             "title",
             "description",
@@ -146,9 +170,17 @@ class EventService:
             "total_tickets",
         ):
             value = getattr(payload, field_name)
-            if field_name in update_fields and value is not None:
+            if (
+                field_name in update_fields
+                and value is not None
+                and getattr(event, field_name) != value
+            ):
                 setattr(event, field_name, value)
                 changed_fields.append(field_name)
+                if field_name == "starts_at":
+                    event.reminder_sent_at = None
+                if field_name in material_labels:
+                    changed_material_fields.append(material_labels[field_name])
 
         if "category_ids" in update_fields and payload.category_ids is not None:
             event.categories = await self._get_active_categories(payload.category_ids)
@@ -156,6 +188,12 @@ class EventService:
         if "tags" in update_fields and payload.tags is not None:
             event.tags = await self._resolve_tags(payload.tags)
             changed_fields.append("tags")
+
+        booked_user_ids: list[UUID] = []
+        if event.status == EventStatus.PUBLISHED and changed_material_fields:
+            booked_user_ids = await self.booking_repo.list_active_user_ids_for_event(
+                event.id
+            )
 
         if changed_fields:
             record_audit(
@@ -168,6 +206,16 @@ class EventService:
             )
         await self.session.commit()
         await self.session.refresh(event, attribute_names=["updated_at"])
+
+        if booked_user_ids:
+            changes_summary = ", ".join(changed_material_fields)
+            message = f"The event '{event.title}' has updated details ({changes_summary})."
+            background_tasks.add_task(
+                send_notifications_bulk,
+                booked_user_ids,
+                message,
+                NotificationType.EVENT,
+            )
         return event
 
     async def publish_event(
@@ -180,6 +228,11 @@ class EventService:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Only draft events can be published",
+            )
+        if event.starts_at <= datetime.now(UTC):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Cannot publish an event whose start time has already passed",
             )
         event.status = EventStatus.PUBLISHED
         record_audit(
