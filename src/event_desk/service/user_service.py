@@ -3,15 +3,22 @@ from math import ceil
 from uuid import UUID
 
 from fastapi import HTTPException, status
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
-from src.event_desk.core.security import hash_password, verify_password
+from src.event_desk.core.config import settings
+from src.event_desk.database.database import AsyncSessionLocal
 from src.event_desk.dependencies.auth_dependencies import AuthenticatedUser
+from src.event_desk.models.permission import Permission  # noqa: F401
 from src.event_desk.models.refresh_token import RefreshToken
-from src.event_desk.models.roles_enum import UserRole
+from src.event_desk.models.role import Role
+from src.event_desk.models.role_permission import RolePermission
+from src.event_desk.models.roles_enum import ROLE_PERMISSION_KEYS, UserRole
+from src.event_desk.models.user import User
 from src.event_desk.repositories.user_repo import AuthRepository
+from src.event_desk.schemas.auth import validate_gmail
 from src.event_desk.schemas.users import (
     PasswordChangeRequest,
     ProfileUpdateRequest,
@@ -19,12 +26,76 @@ from src.event_desk.schemas.users import (
     UserStatusUpdateRequest,
 )
 from src.event_desk.service.audit_log_service import record_audit
+from src.event_desk.service.auth_service import AuthService
 
 
 class UserService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
         self.repo = AuthRepository(session)
+
+    @staticmethod
+    async def initialize_admin() -> None:
+        async with AsyncSessionLocal() as session:
+            existing_admins = (
+                await session.scalars(
+                    select(User)
+                    .join(User.role)
+                    .where(Role.role_type == UserRole.ADMIN.value)
+                )
+            ).all()
+            if len(existing_admins) > 1:
+                raise RuntimeError("More than one admin account exists in the database.")
+            if existing_admins:
+                return
+
+            try:
+                admin_email = validate_gmail(settings.ADMIN_EMAIL)
+            except ValueError as exc:
+                raise RuntimeError("ADMIN_EMAIL must be a valid @gmail.com address.") from exc
+            AuthService.validate_bootstrap_password(settings.ADMIN_PASSWORD)
+
+            admin_role = await session.scalar(
+                select(Role)
+                .options(
+                    selectinload(Role.role_permissions).selectinload(
+                        RolePermission.permission
+                    )
+                )
+                .where(Role.role_type == UserRole.ADMIN.value)
+            )
+            if admin_role is None or len(admin_role.role_permissions) < len(
+                ROLE_PERMISSION_KEYS[UserRole.ADMIN]
+            ):
+                raise RuntimeError(
+                    "Admin role or permissions are missing. Apply the latest Alembic migrations."
+                )
+
+            user_result = await session.scalars(
+                select(User)
+                .where(User.email == admin_email)
+                .options(selectinload(User.role))
+            )
+            user = user_result.one_or_none()
+            hashed_password = await AuthService.hash_password(settings.ADMIN_PASSWORD)
+
+            if user is None:
+                user = User(
+                    full_name="admin",
+                    email=admin_email,
+                    hashed_password=hashed_password,
+                    is_active=True,
+                    role=admin_role,
+                )
+                session.add(user)
+            else:
+                user.full_name = "admin"
+                user.hashed_password = hashed_password
+                user.is_active = True
+                user.deleted_at = None
+                user.role = admin_role
+
+            await session.commit()
 
     async def get_profile(self, current_user: AuthenticatedUser):
         user = await self.repo.get_user_by_id(current_user.id)
@@ -66,13 +137,13 @@ class UserService:
 
     async def change_password(self, current_user: AuthenticatedUser, payload: PasswordChangeRequest):
         user = await self.get_profile(current_user)
-        if not await verify_password(payload.current_password, user.hashed_password):
+        if not await AuthService.verify_password(payload.current_password, user.hashed_password):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Current password is incorrect",
             )
 
-        user.hashed_password = await hash_password(payload.new_password)
+        user.hashed_password = await AuthService.hash_password(payload.new_password)
         await self._revoke_refresh_tokens(user.id)
         record_audit(
             self.session,

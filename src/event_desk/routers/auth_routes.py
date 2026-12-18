@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.event_desk.core.rate_limit import (
+from src.event_desk.core.security import (
     check_login_email_limit,
     check_refresh_token_limit,
     check_register_email_limit,

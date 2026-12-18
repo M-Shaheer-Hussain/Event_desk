@@ -13,11 +13,11 @@ from fastapi import (
 from sqlalchemy import func, select
 
 from src.event_desk.core.config import settings
-from src.event_desk.core.security import decode_access_token
 from src.event_desk.database.database import AsyncSessionLocal
 from src.event_desk.models.booking import Booking
 from src.event_desk.models.event import Event, EventStatus
 from src.event_desk.models.user import User
+from src.event_desk.service.auth_service import AuthService
 from src.event_desk.service.realtime_manager import realtime_manager
 
 
@@ -40,7 +40,7 @@ def _extract_bearer_token(websocket: WebSocket) -> str | None:
 
 async def _authenticate_user_token(access_token: str) -> tuple[UUID | None, str | None]:
     try:
-        token_payload = decode_access_token(access_token)
+        token_payload = AuthService.decode_access_token(access_token)
         user_id = UUID(token_payload["sub"])
     except (jwt.InvalidTokenError, KeyError, ValueError):
         return None, "Invalid access token"
