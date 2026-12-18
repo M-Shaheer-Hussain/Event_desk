@@ -128,6 +128,7 @@ class UserService:
                 RolePermission(permission=permission) for permission in permissions
             ]
         if previous_role != payload.role.value:
+            await self._revoke_refresh_tokens(user.id)
             record_audit(
                 self.session,
                 current_user,

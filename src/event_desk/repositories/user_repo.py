@@ -1,6 +1,7 @@
+from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -59,6 +60,19 @@ class AuthRepository:
         stmt = (select(RefreshToken).where(RefreshToken.token_hash == token_hash).with_for_update())
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()
+
+    async def revoke_token_family(self, family_id: UUID, revoked_at: datetime) -> int:
+        stmt = (
+            update(RefreshToken)
+            .where(
+                RefreshToken.family_id == family_id,
+                RefreshToken.revoked_at.is_(None),
+            )
+            .values(revoked_at=revoked_at)
+            .returning(RefreshToken.id)
+        )
+        result = await self.session.execute(stmt)
+        return len(result.all())
 
     async def get_permissions_for_role(self, role: UserRole):
         stmt = select(Permission).where(
