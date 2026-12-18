@@ -15,8 +15,6 @@ from src.event_desk.core.security import (
     verify_password,
 )
 from src.event_desk.models.refresh_token import RefreshToken
-from src.event_desk.models.role import Role
-from src.event_desk.models.role_permission import RolePermission
 from src.event_desk.models.roles_enum import ROLE_PERMISSION_KEYS
 from src.event_desk.models.user import User
 from src.event_desk.repositories.user_repo import AuthRepository
@@ -48,20 +46,16 @@ class AuthService:
                         detail="An account with this email already exists",
                     )
 
-                permissions = await self.repo.get_permissions_for_role(payload.role)
-                if len(permissions) != len(ROLE_PERMISSION_KEYS[payload.role]):
+                role = await self.repo.get_role_by_type(payload.role)
+                if role is None or len(role.role_permissions) < len(
+                    ROLE_PERMISSION_KEYS[payload.role]
+                ):
                     raise HTTPException(
                         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                         detail="Role permissions are not initialized",
                     )
 
-                user.role = Role(
-                    role_type=payload.role.value,
-                    role_permissions=[
-                        RolePermission(permission=permission)
-                        for permission in permissions
-                    ],
-                )
+                user.role = role
                 self.repo.add_user(user)
         except IntegrityError as exc:
             raise HTTPException(

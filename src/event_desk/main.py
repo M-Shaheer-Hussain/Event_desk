@@ -10,7 +10,7 @@ from sqlalchemy.orm import selectinload
 from src.event_desk.core.config import settings
 from src.event_desk.core.security import hash_password
 from src.event_desk.database.database import AsyncSessionLocal, engine
-from src.event_desk.models.permission import Permission
+from src.event_desk.models.permission import Permission  # noqa: F401
 from src.event_desk.models.role import Role
 from src.event_desk.models.role_permission import RolePermission
 from src.event_desk.models.roles_enum import ROLE_PERMISSION_KEYS, UserRole
@@ -48,13 +48,16 @@ def validate_bootstrap_password(password: str) -> None:
 
 async def initialize_admin() -> None:
     async with AsyncSessionLocal() as session:
-        admin_roles = await session.scalars(
-            select(Role).where(Role.role_type == UserRole.ADMIN.value)
-        )
-        existing_admin_roles = admin_roles.all()
-        if len(existing_admin_roles) > 1:
+        existing_admins = (
+            await session.scalars(
+                select(User)
+                .join(User.role)
+                .where(Role.role_type == UserRole.ADMIN.value)
+            )
+        ).all()
+        if len(existing_admins) > 1:
             raise RuntimeError("More than one admin account exists in the database.")
-        if existing_admin_roles:
+        if existing_admins:
             return
 
         try:
@@ -63,17 +66,20 @@ async def initialize_admin() -> None:
             raise RuntimeError("ADMIN_EMAIL must be a valid @gmail.com address.") from exc
         validate_bootstrap_password(settings.ADMIN_PASSWORD)
 
-        permission_rows = await session.scalars(
-            select(Permission).where(
-                Permission.permission_key.in_(
-                    ROLE_PERMISSION_KEYS[UserRole.ADMIN]
+        admin_role = await session.scalar(
+            select(Role)
+            .options(
+                selectinload(Role.role_permissions).selectinload(
+                    RolePermission.permission
                 )
             )
+            .where(Role.role_type == UserRole.ADMIN.value)
         )
-        permissions = permission_rows.all()
-        if len(permissions) != len(ROLE_PERMISSION_KEYS[UserRole.ADMIN]):
+        if admin_role is None or len(admin_role.role_permissions) < len(
+            ROLE_PERMISSION_KEYS[UserRole.ADMIN]
+        ):
             raise RuntimeError(
-                "Admin permissions are missing. Apply the latest Alembic migrations."
+                "Admin role or permissions are missing. Apply the latest Alembic migrations."
             )
 
         user_result = await session.scalars(
@@ -83,9 +89,6 @@ async def initialize_admin() -> None:
         )
         user = user_result.one_or_none()
         hashed_password = await hash_password(settings.ADMIN_PASSWORD)
-        admin_role_permissions = [
-            RolePermission(permission=permission) for permission in permissions
-        ]
 
         if user is None:
             user = User(
@@ -93,10 +96,7 @@ async def initialize_admin() -> None:
                 email=admin_email,
                 hashed_password=hashed_password,
                 is_active=True,
-                role=Role(
-                    role_type=UserRole.ADMIN.value,
-                    role_permissions=admin_role_permissions,
-                ),
+                role=admin_role,
             )
             session.add(user)
         else:
@@ -104,14 +104,7 @@ async def initialize_admin() -> None:
             user.hashed_password = hashed_password
             user.is_active = True
             user.deleted_at = None
-            if user.role is None:
-                user.role = Role(
-                    role_type=UserRole.ADMIN.value,
-                    role_permissions=admin_role_permissions,
-                )
-            else:
-                user.role.role_type = UserRole.ADMIN.value
-                user.role.role_permissions = admin_role_permissions
+            user.role = admin_role
 
         await session.commit()
 

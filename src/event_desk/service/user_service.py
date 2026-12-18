@@ -9,8 +9,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.event_desk.core.security import hash_password, verify_password
 from src.event_desk.dependencies.auth_dependencies import AuthenticatedUser
 from src.event_desk.models.refresh_token import RefreshToken
-from src.event_desk.models.role import Role
-from src.event_desk.models.role_permission import RolePermission
 from src.event_desk.models.roles_enum import UserRole
 from src.event_desk.repositories.user_repo import AuthRepository
 from src.event_desk.schemas.users import (
@@ -113,20 +111,13 @@ class UserService:
         ):
             await self._ensure_another_active_admin_exists()
 
-        permissions = await self.repo.get_permissions_for_role(payload.role)
-        if user.role is None:
-            user.role = Role(
-                role_type=payload.role.value,
-                role_permissions=[
-                    RolePermission(permission=permission)
-                    for permission in permissions
-                ],
+        role = await self.repo.get_role_by_type(payload.role)
+        if role is None:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Role definition is not initialized",
             )
-        else:
-            user.role.role_type = payload.role.value
-            user.role.role_permissions = [
-                RolePermission(permission=permission) for permission in permissions
-            ]
+        user.role = role
         if previous_role != payload.role.value:
             await self._revoke_refresh_tokens(user.id)
             record_audit(
