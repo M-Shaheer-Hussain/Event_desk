@@ -1,13 +1,17 @@
+from __future__ import annotations
+
 from math import ceil
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.event_desk.dependencies.auth_dependencies import AuthenticatedUser
 from src.event_desk.models.audit_log import AuditLog
 from src.event_desk.repositories.audit_log_repo import AuditLogRepository
+
+if TYPE_CHECKING:
+    from src.event_desk.dependencies.auth_dependencies import AuthenticatedUser
 
 
 def record_audit(
