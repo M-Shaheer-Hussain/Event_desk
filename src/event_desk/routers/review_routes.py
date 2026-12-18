@@ -7,7 +7,7 @@ from src.event_desk.database.database import get_db_session
 from src.event_desk.dependencies.auth_dependencies import (
     AuthenticatedUser,
     get_current_user,
-    require_permissions,
+    require_events_view_published,
 )
 from src.event_desk.schemas.reviews import (
     ReviewCreateRequest,
@@ -18,8 +18,6 @@ from src.event_desk.schemas.reviews import (
     ReviewUpdateRequest,
 )
 from src.event_desk.service.review_service import ReviewService
-
-require_events_view_published = require_permissions("events:view_published")
 
 review_router = APIRouter(
     tags=["Reviews"],

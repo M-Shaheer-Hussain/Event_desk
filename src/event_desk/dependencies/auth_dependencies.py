@@ -103,3 +103,6 @@ def require_permissions(*required_permissions: str):
         return current_user
 
     return permission_dependency
+
+
+require_events_view_published = require_permissions("events:view_published")

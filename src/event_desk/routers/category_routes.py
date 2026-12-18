@@ -7,7 +7,7 @@ from src.event_desk.database.database import get_db_session
 from src.event_desk.dependencies.auth_dependencies import (
     AuthenticatedUser,
     get_current_user,
-    require_permissions,
+    require_events_view_published,
     require_roles,
 )
 from src.event_desk.models.roles_enum import UserRole
@@ -18,7 +18,6 @@ from src.event_desk.schemas.events import (
 )
 from src.event_desk.service.category_service import CategoryService
 
-require_events_view_published = require_permissions("events:view_published")
 require_admin = require_roles(UserRole.ADMIN)
 
 category_router = APIRouter(

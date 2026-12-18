@@ -17,7 +17,7 @@ from src.event_desk.database.database import get_db_session
 from src.event_desk.dependencies.auth_dependencies import (
     AuthenticatedUser,
     get_current_user,
-    require_permissions,
+    require_events_view_published,
 )
 from src.event_desk.schemas.events import (
     EventCreateRequest,
@@ -26,8 +26,6 @@ from src.event_desk.schemas.events import (
     EventUpdateRequest,
 )
 from src.event_desk.service.event_service import EventService
-
-require_events_view_published = require_permissions("events:view_published")
 
 event_router = APIRouter(
     prefix="/events",
