@@ -37,6 +37,8 @@ def get_client_ip(request: Request) -> str:
 
 class SlidingWindowRateLimiter:
     def __init__(self, max_buckets: int = 10_000) -> None:
+        if max_buckets < 1:
+            raise ValueError("max_buckets must be greater than zero")
         self._buckets: dict[str, deque[float]] = {}
         self._bucket_windows: dict[str, int] = {}
         self._lock = asyncio.Lock()
@@ -52,6 +54,23 @@ class SlidingWindowRateLimiter:
             if bucket is None:
                 if len(self._buckets) >= self._max_buckets:
                     self._prune_expired_buckets(now)
+                if len(self._buckets) >= self._max_buckets:
+                    retry_after = min(
+                        max(
+                            1,
+                            math.ceil(
+                                timestamps[-1]
+                                + self._bucket_windows[bucket_key]
+                                - now
+                            ),
+                        )
+                        for bucket_key, timestamps in self._buckets.items()
+                    )
+                    raise HTTPException(
+                        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                        detail="Rate limiter is at capacity. Please retry later.",
+                        headers={"Retry-After": str(retry_after)},
+                    )
                 bucket = deque()
                 self._buckets[key] = bucket
             self._bucket_windows[key] = window_seconds
