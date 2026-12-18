@@ -1,6 +1,6 @@
 from datetime import timedelta
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, ClassVar
 
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -35,11 +35,11 @@ class Settings(BaseSettings):
     AUTH_REGISTER_EMAIL_LIMIT: int = 3
     AUTH_REFRESH_IP_LIMIT: int = 30
     AUTH_REFRESH_TOKEN_LIMIT: int = 10
-    WS_AUTH_TIMEOUT_SECONDS = 10
-    DUMMY_PASSWORD_HASH:str = "$argon2id$v=19$m=65536,t=3,p=4$6ljIrQd3EM2nJozZDcfskg$FenAikH24MhGaq85IzqlJZGqaBxbJKRKwfjXYH9MioU"
-    DEFAULT_NOTIFICATION_BATCH_SIZE = 500
-    REMINDER_LEAD_TIME = timedelta(hours=24)
-    JOB_INTERVAL_SECONDS = 60
+    WS_AUTH_TIMEOUT_SECONDS: ClassVar[int] = 10
+    DUMMY_PASSWORD_HASH: ClassVar[str] = "$argon2id$v=19$m=65536,t=3,p=4$6ljIrQd3EM2nJozZDcfskg$FenAikH24MhGaq85IzqlJZGqaBxbJKRKwfjXYH9MioU"
+    DEFAULT_NOTIFICATION_BATCH_SIZE: ClassVar[int] = 500
+    REMINDER_LEAD_TIME: ClassVar[timedelta] = timedelta(hours=24)
+    JOB_INTERVAL_SECONDS: ClassVar[int] = 60
     APP_TITLE:str = "Event Desk API"
     APP_VERSION:str = "0.1.0"
 
