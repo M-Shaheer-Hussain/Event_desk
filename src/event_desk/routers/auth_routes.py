@@ -1,5 +1,4 @@
 from fastapi import APIRouter, Depends, status
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.event_desk.core.security import (
     check_login_email_limit,
@@ -7,7 +6,7 @@ from src.event_desk.core.security import (
     check_register_email_limit,
     limit_auth_ip,
 )
-from src.event_desk.database.database import get_db_session
+from src.event_desk.dependencies.service_dependencies import service_dependency
 from src.event_desk.schemas.auth import (
     LoginRequest,
     LogoutRequest,
@@ -37,8 +36,7 @@ refresh_ip_limit = limit_auth_ip(
 )
 
 
-def get_auth_service(session: AsyncSession = Depends(get_db_session)):  #noqa
-    return AuthService(session)
+get_auth_service = service_dependency(AuthService)
 
 
 async def enforce_register_email_limit(payload: RegisterRequest) -> RegisterRequest:

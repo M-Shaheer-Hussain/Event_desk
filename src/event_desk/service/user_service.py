@@ -1,5 +1,4 @@
 from datetime import UTC, datetime
-from math import ceil
 from uuid import UUID
 
 from fastapi import HTTPException, status
@@ -27,6 +26,7 @@ from src.event_desk.schemas.users import (
 )
 from src.event_desk.service.audit_log_service import record_audit
 from src.event_desk.service.auth_service import AuthService
+from src.event_desk.service.pagination_service import PaginationService
 
 
 class UserService:
@@ -164,13 +164,7 @@ class UserService:
             page=page,
             page_size=page_size,
         )
-        return {
-            "items": users,
-            "total": total,
-            "page": page,
-            "page_size": page_size,
-            "total_pages": ceil(total / page_size) if total else 0,
-        }
+        return PaginationService.paginated_response(users, total, page, page_size)
 
     async def update_role(self,current_user: AuthenticatedUser,user_id: UUID,payload: UserRoleUpdateRequest):
         user = await self._get_user_or_404(user_id)

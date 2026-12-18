@@ -1,14 +1,13 @@
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Response, status
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.event_desk.database.database import get_db_session
 from src.event_desk.dependencies.auth_dependencies import (
     AuthenticatedUser,
     get_current_user,
     require_events_view_published,
 )
+from src.event_desk.dependencies.service_dependencies import service_dependency
 from src.event_desk.schemas.reviews import (
     ReviewCreateRequest,
     ReviewPageResponse,
@@ -25,10 +24,7 @@ review_router = APIRouter(
 )
 
 
-def get_review_service(
-    session: AsyncSession = Depends(get_db_session),    #noqa
-) -> ReviewService:
-    return ReviewService(session)
+get_review_service = service_dependency(ReviewService)
 
 
 @review_router.get(

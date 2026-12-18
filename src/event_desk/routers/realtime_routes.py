@@ -10,13 +10,13 @@ from fastapi import (
     WebSocketDisconnect,
     WebSocketException,
 )
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 from src.event_desk.core.config import settings
 from src.event_desk.database.database import AsyncSessionLocal
-from src.event_desk.models.booking import Booking
-from src.event_desk.models.event import Event, EventStatus
 from src.event_desk.models.user import User
+from src.event_desk.repositories.booking_repo import BookingRepository
+from src.event_desk.repositories.event_repo import EventRepository
 from src.event_desk.service.auth_service import AuthService
 from src.event_desk.service.realtime_manager import realtime_manager
 
@@ -66,23 +66,16 @@ def require_allowed_origin(websocket: WebSocket) -> None:
 
 async def get_event_remaining_tickets(event_id: UUID) -> int:
     async with AsyncSessionLocal() as session:
-        event = await session.scalar(
-            select(Event).where(
-                Event.id == event_id,
-                Event.status == EventStatus.PUBLISHED,
-                Event.deleted_at.is_(None),
-            )
+        event = await EventRepository(session).get_published_by_id(
+            event_id, load_details=False
         )
         if event is None:
             raise WebSocketException(code=1008, reason="Published event not found")
 
-        booked_quantity = await session.scalar(
-            select(func.coalesce(func.sum(Booking.quantity), 0)).where(
-                Booking.event_id == event_id,
-                Booking.deleted_at.is_(None),
-            )
+        booked_quantity = await BookingRepository(session).get_active_ticket_count(
+            event_id
         )
-        return event.total_tickets - int(booked_quantity or 0)
+        return event.total_tickets - booked_quantity
 
 
 async def get_ws_user_id_from_header(websocket: WebSocket) -> UUID | None:

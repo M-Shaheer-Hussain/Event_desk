@@ -32,6 +32,21 @@ class EventRepository:
         result = await self.session.scalars(query)
         return result.one_or_none()
 
+    async def get_published_by_id(
+        self, event_id: UUID, *, load_details: bool = True
+    ) -> Event | None:
+        query = select(Event).where(
+            Event.id == event_id,
+            Event.status == EventStatus.PUBLISHED,
+            Event.deleted_at.is_(None),
+        )
+        if load_details:
+            query = query.options(
+                selectinload(Event.categories), selectinload(Event.tags)
+            )
+        result = await self.session.scalars(query)
+        return result.one_or_none()
+
     async def get_public_events(
         self,
         page: int,

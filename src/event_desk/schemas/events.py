@@ -34,6 +34,13 @@ def remove_duplicate_ids(values: list[UUID]) -> list[UUID]:
     return list(dict.fromkeys(values))
 
 
+def clean_nonblank_text(value: str, error_detail: str) -> str:
+    cleaned = value.strip()
+    if not cleaned:
+        raise ValueError(error_detail)
+    return cleaned
+
+
 class CategoryCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     description: str | None = Field(default=None, max_length=255)
@@ -41,10 +48,7 @@ class CategoryCreateRequest(BaseModel):
     @field_validator("name")
     @classmethod
     def normalize_name(cls, value: str) -> str:
-        value = value.strip()
-        if not value:
-            raise ValueError("Category name cannot be blank")
-        return value
+        return clean_nonblank_text(value, "Category name cannot be blank")
 
 
 class CategoryUpdateRequest(BaseModel):
@@ -56,10 +60,7 @@ class CategoryUpdateRequest(BaseModel):
     def normalize_name(cls, value: str | None) -> str | None:
         if value is None:
             return None
-        value = value.strip()
-        if not value:
-            raise ValueError("Category name cannot be blank")
-        return value
+        return clean_nonblank_text(value, "Category name cannot be blank")
 
     @model_validator(mode="after")
     def require_update_field(self):
@@ -89,10 +90,7 @@ class EventCreateRequest(BaseModel):
     @field_validator("title", "description", "venue")
     @classmethod
     def strip_required_text(cls, value: str) -> str:
-        value = value.strip()
-        if not value:
-            raise ValueError("This field cannot be blank")
-        return value
+        return clean_nonblank_text(value, "This field cannot be blank")
 
     @field_validator("starts_at")
     @classmethod
@@ -129,10 +127,7 @@ class EventUpdateRequest(BaseModel):
     def strip_optional_text(cls, value: str | None) -> str | None:
         if value is None:
             return None
-        value = value.strip()
-        if not value:
-            raise ValueError("This field cannot be blank")
-        return value
+        return clean_nonblank_text(value, "This field cannot be blank")
 
     @field_validator("starts_at")
     @classmethod

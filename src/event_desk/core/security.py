@@ -5,11 +5,24 @@ import hashlib
 import math
 import time
 from collections import deque
+from collections.abc import Collection
 
 from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 
 from src.event_desk.core.config import settings
+
+
+def ensure_permissions(
+    granted_permissions: Collection[str],
+    *required_permissions: str,
+    detail: str = "You do not have permission to perform this action",
+) -> None:
+    if not set(required_permissions).issubset(granted_permissions):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=detail,
+        )
 
 
 def configure_cors(app: FastAPI) -> None:

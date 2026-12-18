@@ -1,15 +1,14 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Response, status
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.event_desk.database.database import get_db_session
 from src.event_desk.dependencies.auth_dependencies import (
     AuthenticatedUser,
     get_current_user,
     require_events_view_published,
     require_roles,
 )
+from src.event_desk.dependencies.service_dependencies import service_dependency
 from src.event_desk.models.roles_enum import UserRole
 from src.event_desk.schemas.events import (
     CategoryCreateRequest,
@@ -32,10 +31,7 @@ admin_category_router = APIRouter(
 )
 
 
-def get_category_service(
-    session: AsyncSession = Depends(get_db_session),    #noqa
-) -> CategoryService:
-    return CategoryService(session)
+get_category_service = service_dependency(CategoryService)
 
 
 @category_router.get("", response_model=list[CategoryResponse])

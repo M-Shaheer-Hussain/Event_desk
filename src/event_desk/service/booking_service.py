@@ -1,11 +1,11 @@
 import logging
 from datetime import UTC, datetime
-from math import ceil
 from uuid import UUID
 
 from fastapi import BackgroundTasks, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.event_desk.core.security import ensure_permissions
 from src.event_desk.dependencies.auth_dependencies import AuthenticatedUser
 from src.event_desk.models.booking import Booking
 from src.event_desk.models.event import EventStatus
@@ -14,6 +14,7 @@ from src.event_desk.repositories.booking_repo import BookingRepository
 from src.event_desk.schemas.bookings import BookingCreateRequest
 from src.event_desk.service.audit_log_service import record_audit
 from src.event_desk.service.notification_service import send_notification
+from src.event_desk.service.pagination_service import PaginationService
 from src.event_desk.service.realtime_manager import realtime_manager
 
 logger = logging.getLogger(__name__)
@@ -31,7 +32,7 @@ class BookingService:
         payload: BookingCreateRequest,
         background_tasks: BackgroundTasks,
     ) -> dict:
-        self._require_permission(current_user, "bookings:create")
+        ensure_permissions(current_user.permissions, "bookings:create")
         try:
             event = await self.repo.get_event_for_update(event_id)
             if event is None or event.deleted_at is not None:
@@ -151,17 +152,11 @@ class BookingService:
     async def list_my_bookings(
         self, current_user: AuthenticatedUser, page: int, page_size: int
     ) -> dict:
-        self._require_permission(current_user, "bookings:create")
+        ensure_permissions(current_user.permissions, "bookings:create")
         bookings, total = await self.repo.list_for_user(
             current_user.id, page, page_size
         )
-        return {
-            "items": bookings,
-            "total": total,
-            "page": page,
-            "page_size": page_size,
-            "total_pages": ceil(total / page_size) if total else 0,
-        }
+        return PaginationService.paginated_response(bookings, total, page, page_size)
 
     async def _publish_ticket_availability(
         self, event_id: UUID, remaining_tickets: int
@@ -188,13 +183,3 @@ class BookingService:
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You do not have permission to cancel this booking",
         )
-
-    @staticmethod
-    def _require_permission(
-        current_user: AuthenticatedUser, permission: str
-    ) -> None:
-        if permission not in current_user.permissions:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="You do not have permission to perform this action",
-            )

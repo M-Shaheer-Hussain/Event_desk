@@ -1,16 +1,17 @@
 import logging
 from collections.abc import Iterable
-from math import ceil
 from uuid import UUID
 
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.event_desk.core.config import settings
+from src.event_desk.core.security import ensure_permissions
 from src.event_desk.database.database import AsyncSessionLocal
 from src.event_desk.dependencies.auth_dependencies import AuthenticatedUser
 from src.event_desk.models.notification import Notification, NotificationType
 from src.event_desk.repositories.notification_repo import NotificationRepository
+from src.event_desk.service.pagination_service import PaginationService
 from src.event_desk.service.realtime_manager import realtime_manager
 
 logger = logging.getLogger(__name__)
@@ -147,7 +148,7 @@ class NotificationService:
         notification_type: NotificationType | None,
         is_read: bool | None,
     ) -> dict:
-        self._require_permission(current_user, "notifications:view_own")
+        ensure_permissions(current_user.permissions, "notifications:view_own")
         notifications, total = await self.repo.list_for_user(
             user_id=current_user.id,
             page=page,
@@ -155,13 +156,9 @@ class NotificationService:
             notification_type=notification_type,
             is_read=is_read,
         )
-        return {
-            "items": notifications,
-            "total": total,
-            "page": page,
-            "page_size": page_size,
-            "total_pages": ceil(total / page_size) if total else 0,
-        }
+        return PaginationService.paginated_response(
+            notifications, total, page, page_size
+        )
 
     async def set_read_status(
         self,
@@ -169,7 +166,7 @@ class NotificationService:
         notification_id: UUID,
         is_read: bool,
     ) -> Notification:
-        self._require_permission(current_user, "notifications:view_own")
+        ensure_permissions(current_user.permissions, "notifications:view_own")
         notification = await self.repo.get_for_user(
             notification_id=notification_id,
             user_id=current_user.id,
@@ -183,13 +180,3 @@ class NotificationService:
         notification.is_read = is_read
         await self.session.commit()
         return notification
-
-    @staticmethod
-    def _require_permission(
-        current_user: AuthenticatedUser, permission: str
-    ) -> None:
-        if permission not in current_user.permissions:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="You do not have permission to perform this action",
-            )

@@ -1,14 +1,13 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Response, status
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.event_desk.database.database import get_db_session
 from src.event_desk.dependencies.auth_dependencies import (
     AuthenticatedUser,
     get_current_user,
     require_permissions,
 )
+from src.event_desk.dependencies.service_dependencies import service_dependency
 from src.event_desk.schemas.auth import UserPageResponse, UserResponse
 from src.event_desk.schemas.users import (
     PasswordChangeRequest,
@@ -37,8 +36,7 @@ admin_user_router = APIRouter(
 )
 
 
-def get_user_service(session: AsyncSession = Depends(get_db_session)):   # noqa
-    return UserService(session)
+get_user_service = service_dependency(UserService)
 
 
 @user_router.get("/me", response_model=UserResponse)

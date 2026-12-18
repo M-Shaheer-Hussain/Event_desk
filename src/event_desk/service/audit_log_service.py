@@ -1,14 +1,14 @@
 from __future__ import annotations
 
-from math import ceil
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.event_desk.core.security import ensure_permissions
 from src.event_desk.models.audit_log import AuditLog
 from src.event_desk.repositories.audit_log_repo import AuditLogRepository
+from src.event_desk.service.pagination_service import PaginationService
 
 if TYPE_CHECKING:
     from src.event_desk.dependencies.auth_dependencies import AuthenticatedUser
@@ -47,11 +47,11 @@ class AuditLogService:
         entity_type: str | None = None,
         actor_user_id: UUID | None = None,
     ) -> dict:
-        if "audit_logs:view" not in current_user.permissions:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="You do not have permission to view audit logs",
-            )
+        ensure_permissions(
+            current_user.permissions,
+            "audit_logs:view",
+            detail="You do not have permission to view audit logs",
+        )
 
         logs, total = await self.repo.list_logs(
             page=page,
@@ -60,10 +60,4 @@ class AuditLogService:
             entity_type=entity_type,
             actor_user_id=actor_user_id,
         )
-        return {
-            "items": logs,
-            "total": total,
-            "page": page,
-            "page_size": page_size,
-            "total_pages": ceil(total / page_size) if total else 0,
-        }
+        return PaginationService.paginated_response(logs, total, page, page_size)
