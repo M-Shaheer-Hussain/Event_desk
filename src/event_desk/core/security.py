@@ -55,22 +55,7 @@ class SlidingWindowRateLimiter:
                 if len(self._buckets) >= self._max_buckets:
                     self._prune_expired_buckets(now)
                 if len(self._buckets) >= self._max_buckets:
-                    retry_after = min(
-                        max(
-                            1,
-                            math.ceil(
-                                timestamps[-1]
-                                + self._bucket_windows[bucket_key]
-                                - now
-                            ),
-                        )
-                        for bucket_key, timestamps in self._buckets.items()
-                    )
-                    raise HTTPException(
-                        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                        detail="Rate limiter is at capacity. Please retry later.",
-                        headers={"Retry-After": str(retry_after)},
-                    )
+                    self._evict_oldest_bucket()
                 bucket = deque()
                 self._buckets[key] = bucket
             self._bucket_windows[key] = window_seconds
@@ -98,6 +83,15 @@ class SlidingWindowRateLimiter:
         for key in stale_keys:
             self._buckets.pop(key, None)
             self._bucket_windows.pop(key, None)
+
+    def _evict_oldest_bucket(self) -> None:
+        """Free the least recently active bucket when capacity is exhausted."""
+        oldest_key = min(
+            self._buckets,
+            key=lambda key: self._buckets[key][-1],
+        )
+        self._buckets.pop(oldest_key)
+        self._bucket_windows.pop(oldest_key, None)
 
 
 auth_rate_limiter = SlidingWindowRateLimiter()
