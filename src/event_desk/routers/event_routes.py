@@ -27,6 +27,8 @@ from src.event_desk.schemas.events import (
 )
 from src.event_desk.service.event_service import EventService
 
+require_events_view_published = require_permissions("events:view_published")
+
 event_router = APIRouter(prefix="/events", tags=["Events"])
 
 
@@ -46,25 +48,36 @@ def normalize_query_datetime(value: datetime | None):
     return value.astimezone(UTC)
 
 
-@event_router.get("", response_model=EventPageResponse)
+def get_starts_after(starts_after: datetime | None = None) -> datetime | None:
+    return normalize_query_datetime(starts_after)
+
+
+def get_starts_before(starts_before: datetime | None = None) -> datetime | None:
+    return normalize_query_datetime(starts_before)
+
+
+@event_router.get(
+    "",
+    response_model=EventPageResponse,
+    dependencies=[Depends(require_events_view_published)],
+)
 async def list_published_events(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
     category_id: UUID | None = None,
-    starts_after: datetime | None = None,
-    starts_before: datetime | None = None,
+    starts_after: datetime | None = Depends(get_starts_after),    #noqa
+    starts_before: datetime | None = Depends(get_starts_before),    #noqa
     tag: str | None = Query(default=None, min_length=1, max_length=50),
     sort_by: Literal["date", "price"] = "date",
     sort_order: Literal["asc", "desc"] = "asc",
-    current_user: AuthenticatedUser = Depends(require_permissions("events:view_published")),    #noqa
     service: EventService = Depends(get_event_service)):    #noqa
 
     return await service.list_public_events(
         page=page,
         page_size=page_size,
         category_id=category_id,
-        starts_after=normalize_query_datetime(starts_after),
-        starts_before=normalize_query_datetime(starts_before),
+        starts_after=starts_after,
+        starts_before=starts_before,
         tag=tag,
         sort_by=sort_by,
         sort_order=sort_order,
@@ -94,10 +107,13 @@ async def create_event(
     return await service.create_event(current_user, payload)
 
 
-@event_router.get("/{event_id}", response_model=EventResponse)
+@event_router.get(
+    "/{event_id}",
+    response_model=EventResponse,
+    dependencies=[Depends(require_events_view_published)],
+)
 async def get_published_event(
     event_id: UUID,
-    current_user: AuthenticatedUser = Depends(require_permissions("events:view_published")),    #noqa
     service: EventService = Depends(get_event_service)  #noqa
 ):
     return await service.get_public_event(event_id)
@@ -140,6 +156,8 @@ async def complete_event(
     service: EventService = Depends(get_event_service)  #noqa
 ):
     return await service.complete_event(current_user, event_id)
+
+
 @event_router.delete("/{event_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def soft_delete_event(
     event_id: UUID,

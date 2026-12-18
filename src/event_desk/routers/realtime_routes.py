@@ -3,7 +3,13 @@ import json
 from uuid import UUID
 
 import jwt
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi import (
+    APIRouter,
+    Depends,
+    WebSocket,
+    WebSocketDisconnect,
+    WebSocketException,
+)
 from sqlalchemy import func, select
 
 from src.event_desk.core.config import settings
@@ -13,9 +19,6 @@ from src.event_desk.models.booking import Booking
 from src.event_desk.models.event import Event, EventStatus
 from src.event_desk.models.user import User
 from src.event_desk.service.realtime_manager import realtime_manager
-
-realtime_router = APIRouter()
-
 
 
 def _is_allowed_origin(websocket: WebSocket) -> bool:
@@ -56,15 +59,12 @@ async def _authenticate_user_token(access_token: str) -> tuple[UUID | None, str 
     return user_id, None
 
 
-@realtime_router.websocket("/ws/events/{event_id}")
-async def event_ticket_updates(
-    websocket: WebSocket,
-    event_id: UUID,
-):
+def require_allowed_origin(websocket: WebSocket) -> None:
     if not _is_allowed_origin(websocket):
-        await websocket.close(code=1008, reason="Origin not allowed")
-        return
+        raise WebSocketException(code=1008, reason="Origin not allowed")
 
+
+async def get_event_remaining_tickets(event_id: UUID) -> int:
     async with AsyncSessionLocal() as session:
         event = await session.scalar(
             select(Event).where(
@@ -74,8 +74,7 @@ async def event_ticket_updates(
             )
         )
         if event is None:
-            await websocket.close(code=1008, reason="Published event not found")
-            return
+            raise WebSocketException(code=1008, reason="Published event not found")
 
         booked_quantity = await session.scalar(
             select(func.coalesce(func.sum(Booking.quantity), 0)).where(
@@ -83,8 +82,30 @@ async def event_ticket_updates(
                 Booking.deleted_at.is_(None),
             )
         )
-        remaining_tickets = event.total_tickets - int(booked_quantity or 0)
+        return event.total_tickets - int(booked_quantity or 0)
 
+
+async def get_ws_user_id_from_header(websocket: WebSocket) -> UUID | None:
+    header_token = _extract_bearer_token(websocket)
+    if header_token is None:
+        return None
+    user_id, error_reason = await _authenticate_user_token(header_token)
+    if user_id is None:
+        raise WebSocketException(
+            code=1008, reason=error_reason or "Invalid access token"
+        )
+    return user_id
+
+
+realtime_router = APIRouter(dependencies=[Depends(require_allowed_origin)])
+
+
+@realtime_router.websocket("/ws/events/{event_id}")
+async def event_ticket_updates(
+    websocket: WebSocket,
+    event_id: UUID,
+    remaining_tickets: int = Depends(get_event_remaining_tickets), 
+):
     # DB session is closed here before keeping the WebSocket open
     connected = await realtime_manager.connect_to_event(
         event_id,
@@ -113,17 +134,10 @@ async def event_ticket_updates(
 @realtime_router.websocket("/ws/notifications")
 async def user_notifications(
     websocket: WebSocket,
+    header_user_id: UUID | None = Depends(get_ws_user_id_from_header),  #noqa
 ):
-    if not _is_allowed_origin(websocket):
-        await websocket.close(code=1008, reason="Origin not allowed")
-        return
-
-    header_token = _extract_bearer_token(websocket)
-    if header_token is not None:
-        user_id, error_reason = await _authenticate_user_token(header_token)
-        if user_id is None:
-            await websocket.close(code=1008, reason=error_reason or "Invalid access token")
-            return
+    if header_user_id is not None:
+        user_id = header_user_id
         connected = await realtime_manager.connect_to_user(
             user_id,
             websocket,

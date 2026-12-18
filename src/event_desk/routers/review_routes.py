@@ -19,6 +19,8 @@ from src.event_desk.schemas.reviews import (
 )
 from src.event_desk.service.review_service import ReviewService
 
+require_events_view_published = require_permissions("events:view_published")
+
 review_router = APIRouter(tags=["Reviews"])
 
 
@@ -29,13 +31,14 @@ def get_review_service(
 
 
 @review_router.get(
-    "/events/{event_id}/reviews", response_model=ReviewPageResponse
+    "/events/{event_id}/reviews",
+    response_model=ReviewPageResponse,
+    dependencies=[Depends(require_events_view_published)],
 )
 async def list_event_reviews(
     event_id: UUID,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
-    current_user: AuthenticatedUser = Depends(require_permissions("events:view_published")),    #noqa
     service: ReviewService = Depends(get_review_service),   #noqa
 ):
     return await service.list_event_reviews(event_id, page, page_size)

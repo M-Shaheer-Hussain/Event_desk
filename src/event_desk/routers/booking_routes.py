@@ -15,7 +15,10 @@ from src.event_desk.schemas.bookings import (
 )
 from src.event_desk.service.booking_service import BookingService
 
-booking_router = APIRouter(tags=["Bookings"])
+booking_router = APIRouter(
+    tags=["Bookings"],
+    dependencies=[Depends(get_current_user)],
+)
 
 
 def get_booking_service(
