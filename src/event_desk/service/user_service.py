@@ -55,6 +55,17 @@ class UserService:
                 raise RuntimeError("ADMIN_EMAIL must be a valid @gmail.com address.") from exc
             AuthService.validate_bootstrap_password(settings.ADMIN_PASSWORD)
 
+            existing_bootstrap_user = await session.scalar(
+                select(User.id).where(User.email == admin_email)
+            )
+            if existing_bootstrap_user is not None:
+                raise RuntimeError(
+                    "An account with ADMIN_EMAIL already exists, but no admin account "
+                    "is configured. Refusing to change the existing account during "
+                    "bootstrap; use a different ADMIN_EMAIL or promote the account "
+                    "through an explicit administrative operation."
+                )
+
             admin_role = await session.scalar(
                 select(Role)
                 .options(
@@ -71,29 +82,16 @@ class UserService:
                     "Admin role or permissions are missing. Apply the latest Alembic migrations."
                 )
 
-            user_result = await session.scalars(
-                select(User)
-                .where(User.email == admin_email)
-                .options(selectinload(User.role))
-            )
-            user = user_result.one_or_none()
             hashed_password = await AuthService.hash_password(settings.ADMIN_PASSWORD)
-
-            if user is None:
-                user = User(
+            session.add(
+                User(
                     full_name="admin",
                     email=admin_email,
                     hashed_password=hashed_password,
                     is_active=True,
                     role=admin_role,
                 )
-                session.add(user)
-            else:
-                user.full_name = "admin"
-                user.hashed_password = hashed_password
-                user.is_active = True
-                user.deleted_at = None
-                user.role = admin_role
+            )
 
             await session.commit()
 
