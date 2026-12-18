@@ -6,6 +6,7 @@ import jwt
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from sqlalchemy import func, select
 
+from src.event_desk.core.config import settings
 from src.event_desk.core.security import decode_access_token
 from src.event_desk.database.database import AsyncSessionLocal
 from src.event_desk.models.booking import Booking
@@ -15,6 +16,14 @@ from src.event_desk.service.realtime_manager import realtime_manager
 
 realtime_router = APIRouter()
 WS_AUTH_TIMEOUT_SECONDS = 10
+
+
+def _is_allowed_origin(websocket: WebSocket) -> bool:
+    origin = websocket.headers.get("origin")
+    if origin is None:
+        return True
+    normalized_origin = origin.strip().rstrip("/")
+    return normalized_origin in settings.CORS_ORIGINS
 
 
 def _extract_bearer_token(websocket: WebSocket) -> str | None:
@@ -52,6 +61,10 @@ async def event_ticket_updates(
     websocket: WebSocket,
     event_id: UUID,
 ):
+    if not _is_allowed_origin(websocket):
+        await websocket.close(code=1008, reason="Origin not allowed")
+        return
+
     async with AsyncSessionLocal() as session:
         event = await session.scalar(
             select(Event).where(
@@ -73,7 +86,14 @@ async def event_ticket_updates(
         remaining_tickets = event.total_tickets - int(booked_quantity or 0)
 
     # DB session is closed here before keeping the WebSocket open
-    await realtime_manager.connect_to_event(event_id, websocket)
+    connected = await realtime_manager.connect_to_event(
+        event_id,
+        websocket,
+        max_connections=settings.WS_MAX_CONNECTIONS_PER_EVENT,
+    )
+    if not connected:
+        await websocket.close(code=1013, reason="Event connection limit reached")
+        return
     try:
         await websocket.send_json(
             {
@@ -94,13 +114,24 @@ async def event_ticket_updates(
 async def user_notifications(
     websocket: WebSocket,
 ):
+    if not _is_allowed_origin(websocket):
+        await websocket.close(code=1008, reason="Origin not allowed")
+        return
+
     header_token = _extract_bearer_token(websocket)
     if header_token is not None:
         user_id, error_reason = await _authenticate_user_token(header_token)
         if user_id is None:
             await websocket.close(code=1008, reason=error_reason or "Invalid access token")
             return
-        await realtime_manager.connect_to_user(user_id, websocket)
+        connected = await realtime_manager.connect_to_user(
+            user_id,
+            websocket,
+            max_connections=settings.WS_MAX_CONNECTIONS_PER_USER,
+        )
+        if not connected:
+            await websocket.close(code=1013, reason="User connection limit reached")
+            return
     else:
         await websocket.accept()
         try:
@@ -136,7 +167,15 @@ async def user_notifications(
             await websocket.close(code=1008, reason=error_reason or "Invalid access token")
             return
 
-        await realtime_manager.connect_to_user(user_id, websocket, accept=False)
+        connected = await realtime_manager.connect_to_user(
+            user_id,
+            websocket,
+            accept=False,
+            max_connections=settings.WS_MAX_CONNECTIONS_PER_USER,
+        )
+        if not connected:
+            await websocket.close(code=1013, reason="User connection limit reached")
+            return
         await websocket.send_json({"type": "auth_ok"})
 
     try:

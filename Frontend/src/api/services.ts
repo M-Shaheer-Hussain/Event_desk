@@ -23,6 +23,7 @@ import type {
   ReviewReplyResponse,
   ReviewResponse,
   TokenResponse,
+  UserPageResponse,
   UserResponse,
   UserRole,
 } from "../types/api";
@@ -72,9 +73,9 @@ export const userApi = {
       body: payload,
     }),
 
-  adminListUsers: (includeDeleted = false) =>
-    apiRequest<UserResponse[]>("/admin/users", {
-      query: { include_deleted: includeDeleted },
+  adminListUsers: (includeDeleted = false, page = 1, page_size = 20) =>
+    apiRequest<UserPageResponse>("/admin/users", {
+      query: { include_deleted: includeDeleted, page, page_size },
     }),
 
   adminUpdateRole: (userId: string, role: UserRole) =>
@@ -127,7 +128,10 @@ export const eventApi = {
       query: { ...params },
     }),
 
-  listManaged: () => apiRequest<EventResponse[]>("/events/managed"),
+  listManaged: (page = 1, page_size = 20) =>
+    apiRequest<EventPageResponse>("/events/managed", {
+      query: { page, page_size },
+    }),
 
   getPublic: (eventId: string) =>
     apiRequest<EventResponse>(`/events/${eventId}`),

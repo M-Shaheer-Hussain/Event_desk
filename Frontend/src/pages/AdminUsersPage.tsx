@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { RotateCcw, ShieldAlert, Trash2, UserCheck, UserX } from "lucide-react";
 import { ApiError } from "../api/client";
 import { userApi } from "../api/services";
+import { Pagination } from "../components/Pagination";
 import { RoleBadge } from "../components/StatusBadge";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
@@ -13,40 +14,38 @@ export function AdminUsersPage() {
   const { pushToast } = useToast();
 
   const [users, setUsers] = useState<UserResponse[]>([]);
-  const [nonDeletedIds, setNonDeletedIds] = useState<Set<string>>(new Set());
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(0);
   const [includeDeleted, setIncludeDeleted] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  const loadUsers = useCallback(async () => {
-    setLoading(true);
-    try {
-      if (includeDeleted) {
-        const [activeList, allList] = await Promise.all([
-          userApi.adminListUsers(false),
-          userApi.adminListUsers(true),
-        ]);
-        setNonDeletedIds(new Set(activeList.map((u) => u.id)));
-        setUsers(allList);
-      } else {
-        const activeList = await userApi.adminListUsers(false);
-        setNonDeletedIds(new Set(activeList.map((u) => u.id)));
-        setUsers(activeList);
+  const loadUsers = useCallback(
+    async (targetPage = page) => {
+      setLoading(true);
+      try {
+        const res = await userApi.adminListUsers(includeDeleted, targetPage, 20);
+        setUsers(res.items);
+        setPage(res.page);
+        setTotal(res.total);
+        setTotalPages(res.total_pages);
+      } catch (err) {
+        pushToast({
+          title: "Could not load users",
+          description: err instanceof ApiError ? err.message : undefined,
+          tone: "error",
+        });
+      } finally {
+        setLoading(false);
       }
-    } catch (err) {
-      pushToast({
-        title: "Could not load users",
-        description: err instanceof ApiError ? err.message : undefined,
-        tone: "error",
-      });
-    } finally {
-      setLoading(false);
-    }
-  }, [includeDeleted, pushToast]);
+    },
+    [includeDeleted, page, pushToast],
+  );
 
   useEffect(() => {
-    void loadUsers();
-  }, [loadUsers]);
+    void loadUsers(1);
+  }, [includeDeleted]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleRoleChange = async (userId: string, role: UserRole) => {
     setBusyId(userId);
@@ -162,7 +161,7 @@ export function AdminUsersPage() {
             <tbody className="divide-y divide-stone-100">
               {users.map((u) => {
                 const isSelf = u.id === currentUser?.id;
-                const isDeleted = !nonDeletedIds.has(u.id);
+                const isDeleted = Boolean(u.deleted_at);
                 const isBusy = busyId === u.id;
 
                 return (
@@ -268,6 +267,13 @@ export function AdminUsersPage() {
           </table>
         </div>
       )}
+
+      <Pagination
+        page={page}
+        totalPages={totalPages}
+        total={total}
+        onPageChange={(next) => void loadUsers(next)}
+      />
     </div>
   );
 }

@@ -5,23 +5,48 @@ from fastapi import WebSocket, WebSocketDisconnect
 
 
 class RealtimeManager:
+    """In-memory WebSocket connection registry and broadcaster.
+
+    NOTE: Connection groups are stored per-process. Run Uvicorn with a single
+    worker (--workers 1) unless replaced with a shared pub/sub backend (e.g. Redis).
+    """
+
     def __init__(self) -> None:
         self._event_connections: dict[UUID, set[WebSocket]] = {}
         self._user_connections: dict[UUID, set[WebSocket]] = {}
         self._connections_lock = asyncio.Lock()
 
-    async def connect_to_event(self, event_id: UUID, websocket: WebSocket) -> None:
-        await websocket.accept()
+    async def connect_to_event(
+        self,
+        event_id: UUID,
+        websocket: WebSocket,
+        *,
+        max_connections: int | None = None,
+    ) -> bool:
         async with self._connections_lock:
-            self._event_connections.setdefault(event_id, set()).add(websocket)
+            connections = self._event_connections.setdefault(event_id, set())
+            if max_connections is not None and len(connections) >= max_connections:
+                return False
+            await websocket.accept()
+            connections.add(websocket)
+            return True
 
     async def connect_to_user(
-        self, user_id: UUID, websocket: WebSocket, *, accept: bool = True
-    ) -> None:
-        if accept:
-            await websocket.accept()
+        self,
+        user_id: UUID,
+        websocket: WebSocket,
+        *,
+        accept: bool = True,
+        max_connections: int | None = None,
+    ) -> bool:
         async with self._connections_lock:
-            self._user_connections.setdefault(user_id, set()).add(websocket)
+            connections = self._user_connections.setdefault(user_id, set())
+            if max_connections is not None and len(connections) >= max_connections:
+                return False
+            if accept:
+                await websocket.accept()
+            connections.add(websocket)
+            return True
 
     async def disconnect_from_event(
         self, event_id: UUID, websocket: WebSocket
