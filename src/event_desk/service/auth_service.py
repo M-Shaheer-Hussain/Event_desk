@@ -1,27 +1,32 @@
+import asyncio
+import hashlib
 import logging
-from datetime import UTC, datetime
+import secrets
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
+import jwt
 from fastapi import HTTPException, status
+from pwdlib import PasswordHash
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.event_desk.core.security import (
-    DUMMY_PASSWORD_HASH,
-    create_access_token,
-    generate_refresh_token,
-    hash_password,
-    hash_refresh_token,
-    verify_password,
-)
+from src.event_desk.core.config import settings
 from src.event_desk.models.refresh_token import RefreshToken
 from src.event_desk.models.roles_enum import ROLE_PERMISSION_KEYS
 from src.event_desk.models.user import User
 from src.event_desk.repositories.user_repo import AuthRepository
-from src.event_desk.schemas.auth import LoginRequest, RegisterRequest, TokenResponse
+from src.event_desk.schemas.auth import (
+    LoginRequest,
+    RegisterRequest,
+    TokenResponse,
+    validate_password_strength,
+)
 from src.event_desk.service.audit_log_service import record_audit
 
 logger = logging.getLogger(__name__)
+password_hasher = PasswordHash.recommended()
+DUMMY_PASSWORD_HASH = "$argon2id$v=19$m=65536,t=3,p=4$6ljIrQd3EM2nJozZDcfskg$FenAikH24MhGaq85IzqlJZGqaBxbJKRKwfjXYH9MioU"
 
 
 class AuthService:
@@ -29,8 +34,70 @@ class AuthService:
         self.session = session
         self.repo = AuthRepository(session)
 
+    @staticmethod
+    def validate_bootstrap_password(password: str) -> None:
+        try:
+            validate_password_strength(password)
+        except ValueError as exc:
+            raise RuntimeError(
+                "ADMIN_PASSWORD must be at least 8 characters and include lowercase, "
+                "uppercase, numeric, and special characters."
+            ) from exc
+
+    @staticmethod
+    async def hash_password(plain_password: str) -> str:
+        return await asyncio.to_thread(password_hasher.hash, plain_password)
+
+    @staticmethod
+    async def verify_password(plain_password: str, hashed_password: str) -> bool:
+        return await asyncio.to_thread(password_hasher.verify, plain_password, hashed_password)
+
+    @staticmethod
+    def create_access_token(user_id: UUID, email: str) -> tuple[str, int]:
+        expires_delta = timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
+        expire_at = datetime.now(UTC) + expires_delta
+        payload = {
+            "sub": str(user_id),
+            "email": email,
+            "type": "access",
+            "exp": expire_at,
+            "iat": datetime.now(UTC),
+        }
+        token = jwt.encode(
+            payload,
+            settings.JWT_SECRET_KEY,
+            algorithm=settings.JWT_ALGORITHM,
+        )
+        return token, int(expires_delta.total_seconds())
+
+    @staticmethod
+    def decode_access_token(token: str) -> dict:
+        payload = jwt.decode(
+            token,
+            settings.JWT_SECRET_KEY,
+            algorithms=[settings.JWT_ALGORITHM],
+        )
+        if (
+            payload.get("type") != "access"
+            or not isinstance(payload.get("sub"), str)
+            or not isinstance(payload.get("email"), str)
+        ):
+            raise jwt.InvalidTokenError("Invalid access token claims")
+        return payload
+
+    @staticmethod
+    def hash_refresh_token(raw_token: str) -> str:
+        return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+    @staticmethod
+    def generate_refresh_token() -> tuple[str, str, datetime]:
+        raw_token = secrets.token_urlsafe(32)
+        token_hash = AuthService.hash_refresh_token(raw_token)
+        expires_at = datetime.now(UTC) + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
+        return raw_token, token_hash, expires_at
+
     async def register_user(self, payload: RegisterRequest):
-        hashed_password = await hash_password(payload.password)
+        hashed_password = await self.hash_password(payload.password)
         user = User(
             full_name=payload.full_name,
             email=payload.email,
@@ -71,7 +138,7 @@ class AuthService:
             password_hash = (
                 user.hashed_password if user is not None else DUMMY_PASSWORD_HASH
             )
-            is_valid = await verify_password(payload.password, password_hash)
+            is_valid = await self.verify_password(payload.password, password_hash)
 
             if user is None or not is_valid:
                 raise HTTPException(
@@ -85,8 +152,8 @@ class AuthService:
                     detail="User account is inactive or unavailable",
                 )
 
-            access_token, expires_in = create_access_token(user.id, user.email)
-            raw_refresh, token_hash, refresh_expires_at = generate_refresh_token()
+            access_token, expires_in = self.create_access_token(user.id, user.email)
+            raw_refresh, token_hash, refresh_expires_at = self.generate_refresh_token()
 
             self.repo.add_refresh_token(
                 RefreshToken(
@@ -104,7 +171,7 @@ class AuthService:
         )
 
     async def refresh_session(self, raw_refresh_token: str):
-        incoming_hash = hash_refresh_token(raw_refresh_token)
+        incoming_hash = self.hash_refresh_token(raw_refresh_token)
         now = datetime.now(UTC)
         reuse_detected = False
         reused_user_id: UUID | None = None
@@ -153,8 +220,8 @@ class AuthService:
                     )
 
                 stored_token.revoked_at = now
-                access_token, expires_in = create_access_token(user.id, user.email)
-                new_raw_refresh, new_hash, new_expires_at = generate_refresh_token()
+                access_token, expires_in = self.create_access_token(user.id, user.email)
+                new_raw_refresh, new_hash, new_expires_at = self.generate_refresh_token()
                 self.repo.add_refresh_token(
                     RefreshToken(
                         user_id=user.id,
@@ -183,7 +250,7 @@ class AuthService:
         )
 
     async def logout_user(self, raw_refresh_token: str):
-        incoming_hash = hash_refresh_token(raw_refresh_token)
+        incoming_hash = self.hash_refresh_token(raw_refresh_token)
         now = datetime.now(UTC)
 
         async with self.session.begin():

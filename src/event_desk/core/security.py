@@ -1,66 +1,149 @@
+"""Application security policy: CORS and authentication rate limiting."""
+
 import asyncio
 import hashlib
-import secrets
-from datetime import UTC, datetime, timedelta
-from uuid import UUID
+import math
+import time
+from collections import deque
+from collections.abc import Collection
 
-import jwt
-from pwdlib import PasswordHash
+from fastapi import FastAPI, HTTPException, Request, status
+from fastapi.middleware.cors import CORSMiddleware
 
 from src.event_desk.core.config import settings
 
-password_hasher = PasswordHash.recommended()
-DUMMY_PASSWORD_HASH = (
-    "$argon2id$v=19$m=65536,t=3,p=4$6ljIrQd3EM2nJozZDcfskg$"
-    "FenAikH24MhGaq85IzqlJZGqaBxbJKRKwfjXYH9MioU"
-)
 
-async def hash_password(plain_password: str) -> str:
-    return await asyncio.to_thread(password_hasher.hash, plain_password)
+def ensure_permissions(
+    granted_permissions: Collection[str],
+    *required_permissions: str,
+    detail: str = "You do not have permission to perform this action",
+) -> None:
+    if not set(required_permissions).issubset(granted_permissions):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=detail,
+        )
 
-async def verify_password(plain_password: str, hashed_password: str) -> bool:
-    return await asyncio.to_thread(
-        password_hasher.verify, plain_password, hashed_password
+
+def configure_cors(app: FastAPI) -> None:
+    """Attach the configured CORS policy to the application."""
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.CORS_ORIGINS,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
     )
 
-def create_access_token(user_id: UUID, email: str) -> tuple[str, int]:
-    expires_delta = timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
-    expire_at = datetime.now(UTC) + expires_delta
-    payload = {
-        "sub": str(user_id),
-        "email": email,
-        "type": "access",
-        "exp": expire_at,
-        "iat": datetime.now(UTC),
-    }
-    token = jwt.encode(
-        payload,
-        settings.JWT_SECRET_KEY,
-        algorithm=settings.JWT_ALGORITHM,
+
+def get_client_ip(request: Request) -> str:
+    if settings.TRUST_PROXY_HEADERS:
+        forwarded_for = request.headers.get("x-forwarded-for")
+        if forwarded_for:
+            client_ip = forwarded_for.split(",")[0].strip()
+            if client_ip:
+                return client_ip
+    if request.client and request.client.host:
+        return request.client.host
+    return "unknown"
+
+
+class SlidingWindowRateLimiter:
+    def __init__(self, max_buckets: int = 10_000) -> None:
+        if max_buckets < 1:
+            raise ValueError("max_buckets must be greater than zero")
+        self._buckets: dict[str, deque[float]] = {}
+        self._bucket_windows: dict[str, int] = {}
+        self._lock = asyncio.Lock()
+        self._max_buckets = max_buckets
+
+    async def consume(self, key: str, limit: int, window_seconds: int, detail: str) -> None:
+        if limit <= 0 or window_seconds <= 0:
+            return
+        now = time.monotonic()
+        cutoff = now - window_seconds
+        async with self._lock:
+            bucket = self._buckets.get(key)
+            if bucket is None:
+                if len(self._buckets) >= self._max_buckets:
+                    self._prune_expired_buckets(now)
+                if len(self._buckets) >= self._max_buckets:
+                    self._evict_oldest_bucket()
+                bucket = deque()
+                self._buckets[key] = bucket
+            self._bucket_windows[key] = window_seconds
+            while bucket and bucket[0] <= cutoff:
+                bucket.popleft()
+            if len(bucket) >= limit:
+                retry_after = max(1, math.ceil(bucket[0] + window_seconds - now))
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail=detail,
+                    headers={"Retry-After": str(retry_after)},
+                )
+            bucket.append(now)
+
+    async def reset(self) -> None:
+        async with self._lock:
+            self._buckets.clear()
+            self._bucket_windows.clear()
+
+    def _prune_expired_buckets(self, now: float) -> None:
+        stale_keys = [
+            key for key, timestamps in self._buckets.items()
+            if not timestamps or timestamps[-1] <= now - self._bucket_windows.get(key, 60)
+        ]
+        for key in stale_keys:
+            self._buckets.pop(key, None)
+            self._bucket_windows.pop(key, None)
+
+    def _evict_oldest_bucket(self) -> None:
+        """Free the least recently active bucket when capacity is exhausted."""
+        oldest_key = min(
+            self._buckets,
+            key=lambda key: self._buckets[key][-1],
+        )
+        self._buckets.pop(oldest_key)
+        self._bucket_windows.pop(oldest_key, None)
+
+
+auth_rate_limiter = SlidingWindowRateLimiter()
+
+
+def limit_auth_ip(action: str, limit_attr: str, detail: str):
+    async def dependency(request: Request) -> None:
+        await auth_rate_limiter.consume(
+            key=f"{action}:ip:{get_client_ip(request)}",
+            limit=getattr(settings, limit_attr),
+            window_seconds=settings.AUTH_RATE_LIMIT_WINDOW_SECONDS,
+            detail=detail,
+        )
+    return dependency
+
+
+async def check_login_email_limit(email: str) -> None:
+    await auth_rate_limiter.consume(
+        key=f"login:email:{email.strip().lower()}",
+        limit=settings.AUTH_LOGIN_EMAIL_LIMIT,
+        window_seconds=settings.AUTH_RATE_LIMIT_WINDOW_SECONDS,
+        detail="Too many login attempts for this email. Please try again later.",
     )
-    return token, int(expires_delta.total_seconds())
 
-def decode_access_token(token: str) -> dict:
-    payload = jwt.decode(
-        token,
-        settings.JWT_SECRET_KEY,
-        algorithms=[settings.JWT_ALGORITHM],
+
+async def check_register_email_limit(email: str) -> None:
+    await auth_rate_limiter.consume(
+        key=f"register:email:{email.strip().lower()}",
+        limit=settings.AUTH_REGISTER_EMAIL_LIMIT,
+        window_seconds=settings.AUTH_RATE_LIMIT_WINDOW_SECONDS,
+        detail="Too many registration attempts for this email. Please try again later.",
     )
-    if (
-        payload.get("type") != "access"
-        or not isinstance(payload.get("sub"), str)
-        or not isinstance(payload.get("email"), str)
-    ):
-        raise jwt.InvalidTokenError("Invalid access token claims")
-    return payload
-
-def hash_refresh_token(raw_token: str) -> str:
-    return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
-
-def generate_refresh_token() -> tuple[str, str, datetime]:
-    raw_token = secrets.token_urlsafe(32)
-    token_hash = hash_refresh_token(raw_token)
-    expires_at = datetime.now(UTC) + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
-    return raw_token, token_hash, expires_at
 
 
+async def check_refresh_token_limit(raw_refresh_token: str) -> None:
+    token_hash = hashlib.sha256(raw_refresh_token.encode("utf-8")).hexdigest()
+    await auth_rate_limiter.consume(
+        key=f"refresh:token:{token_hash}",
+        limit=settings.AUTH_REFRESH_TOKEN_LIMIT,
+        window_seconds=settings.AUTH_RATE_LIMIT_WINDOW_SECONDS,
+        detail="Too many token refresh attempts. Please try again later.",
+    )

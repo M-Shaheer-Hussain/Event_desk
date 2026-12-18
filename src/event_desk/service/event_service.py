@@ -1,11 +1,11 @@
 from datetime import UTC, datetime
-from math import ceil
 from uuid import UUID
 
 from fastapi import BackgroundTasks, HTTPException, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.event_desk.core.security import ensure_permissions
 from src.event_desk.dependencies.auth_dependencies import AuthenticatedUser
 from src.event_desk.models.category import Category
 from src.event_desk.models.event import Event, EventStatus
@@ -18,6 +18,7 @@ from src.event_desk.repositories.event_repo import EventRepository
 from src.event_desk.schemas.events import EventCreateRequest, EventUpdateRequest
 from src.event_desk.service.audit_log_service import record_audit
 from src.event_desk.service.notification_service import send_notifications_bulk
+from src.event_desk.service.pagination_service import PaginationService
 
 
 class EventService:
@@ -58,17 +59,11 @@ class EventService:
             sort_by=sort_by,
             sort_order=sort_order,
         )
-        return {
-            "items": events,
-            "total": total,
-            "page": page,
-            "page_size": page_size,
-            "total_pages": ceil(total / page_size) if total else 0,
-        }
+        return PaginationService.paginated_response(events, total, page, page_size)
 
     async def get_public_event(self, event_id: UUID) -> Event:
-        event = await self.repo.get_by_id(event_id)
-        if event is None or event.status != EventStatus.PUBLISHED:
+        event = await self.repo.get_published_by_id(event_id)
+        if event is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Event not found",
@@ -82,27 +77,21 @@ class EventService:
         page_size: int = 20,
     ) -> dict:
         if current_user.role == UserRole.ADMIN:
-            self._require_permission(current_user, "events:edit_any")
+            ensure_permissions(current_user.permissions, "events:edit_any")
             events, total = await self.repo.list_all_active(
                 page=page, page_size=page_size
             )
         else:
-            self._require_permission(current_user, "events:edit_own")
+            ensure_permissions(current_user.permissions, "events:edit_own")
             events, total = await self.repo.list_for_organizer(
                 current_user.id, page=page, page_size=page_size
             )
-        return {
-            "items": events,
-            "total": total,
-            "page": page,
-            "page_size": page_size,
-            "total_pages": ceil(total / page_size) if total else 0,
-        }
+        return PaginationService.paginated_response(events, total, page, page_size)
 
     async def create_event(
         self, current_user: AuthenticatedUser, payload: EventCreateRequest
     ) -> Event:
-        self._require_permission(current_user, "events:create")
+        ensure_permissions(current_user.permissions, "events:create")
         categories = await self._get_active_categories(payload.category_ids)
         tags = await self._resolve_tags(payload.tags)
         event = Event(
@@ -402,11 +391,11 @@ class EventService:
             )
         is_owner = event.organizer_id == current_user.id
         if current_user.role == UserRole.ADMIN:
-            self._require_permission(current_user, any_permission)
+            ensure_permissions(current_user.permissions, any_permission)
         elif is_owner:
-            self._require_permission(current_user, own_permission)
+            ensure_permissions(current_user.permissions, own_permission)
         else:
-            self._require_permission(current_user, any_permission)
+            ensure_permissions(current_user.permissions, any_permission)
         return event
 
     async def _get_active_categories(self, category_ids: list[UUID]) -> list[Category]:
@@ -450,13 +439,3 @@ class EventService:
                 tags_by_name[name.casefold()] = refetched[0]
 
         return [tags_by_name[name.casefold()] for name in names]
-
-    @staticmethod
-    def _require_permission(
-        current_user: AuthenticatedUser, permission: str
-    ) -> None:
-        if permission not in current_user.permissions:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="You do not have permission to perform this action",
-            )

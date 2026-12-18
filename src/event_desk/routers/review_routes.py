@@ -1,14 +1,13 @@
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Response, status
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.event_desk.database.database import get_db_session
 from src.event_desk.dependencies.auth_dependencies import (
     AuthenticatedUser,
     get_current_user,
-    require_permissions,
+    require_events_view_published,
 )
+from src.event_desk.dependencies.service_dependencies import service_dependency
 from src.event_desk.schemas.reviews import (
     ReviewCreateRequest,
     ReviewPageResponse,
@@ -19,23 +18,24 @@ from src.event_desk.schemas.reviews import (
 )
 from src.event_desk.service.review_service import ReviewService
 
-review_router = APIRouter(tags=["Reviews"])
+review_router = APIRouter(
+    tags=["Reviews"],
+    dependencies=[Depends(get_current_user)],
+)
 
 
-def get_review_service(
-    session: AsyncSession = Depends(get_db_session),    #noqa
-) -> ReviewService:
-    return ReviewService(session)
+get_review_service = service_dependency(ReviewService)
 
 
 @review_router.get(
-    "/events/{event_id}/reviews", response_model=ReviewPageResponse
+    "/events/{event_id}/reviews",
+    response_model=ReviewPageResponse,
+    dependencies=[Depends(require_events_view_published)],
 )
 async def list_event_reviews(
     event_id: UUID,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
-    current_user: AuthenticatedUser = Depends(require_permissions("events:view_published")),    #noqa
     service: ReviewService = Depends(get_review_service),   #noqa
 ):
     return await service.list_event_reviews(event_id, page, page_size)

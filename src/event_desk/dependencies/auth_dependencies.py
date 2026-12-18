@@ -8,12 +8,13 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from src.event_desk.core.security import decode_access_token
+from src.event_desk.core.security import ensure_permissions
 from src.event_desk.database.database import get_db_session
 from src.event_desk.models.role import Role
 from src.event_desk.models.role_permission import RolePermission
 from src.event_desk.models.roles_enum import UserRole
 from src.event_desk.models.user import User
+from src.event_desk.service.auth_service import AuthService
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -37,7 +38,7 @@ async def get_current_user(
         )
 
     try:
-        payload = decode_access_token(credentials.credentials)
+        payload = AuthService.decode_access_token(credentials.credentials)
         user_id = UUID(payload["sub"])
     except (jwt.InvalidTokenError, KeyError, ValueError) as exc:
         raise HTTPException(
@@ -95,11 +96,10 @@ def require_permissions(*required_permissions: str):
     async def permission_dependency(
         current_user: AuthenticatedUser = Depends(get_current_user),  # noqa: B008
     ) -> AuthenticatedUser:
-        if not set(required_permissions).issubset(current_user.permissions):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="You do not have permission to perform this action",
-            )
+        ensure_permissions(current_user.permissions, *required_permissions)
         return current_user
 
     return permission_dependency
+
+
+require_events_view_published = require_permissions("events:view_published")

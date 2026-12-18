@@ -1,13 +1,12 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.event_desk.database.database import get_db_session
 from src.event_desk.dependencies.auth_dependencies import (
     AuthenticatedUser,
     get_current_user,
 )
+from src.event_desk.dependencies.service_dependencies import service_dependency
 from src.event_desk.models.notification import NotificationType
 from src.event_desk.schemas.notifications import (
     NotificationPageResponse,
@@ -16,13 +15,14 @@ from src.event_desk.schemas.notifications import (
 )
 from src.event_desk.service.notification_service import NotificationService
 
-notification_router = APIRouter(prefix="/notifications", tags=["Notifications"])
+notification_router = APIRouter(
+    prefix="/notifications",
+    tags=["Notifications"],
+    dependencies=[Depends(get_current_user)],
+)
 
 
-def get_notification_service(
-    session: AsyncSession = Depends(get_db_session),    #noqa
-) -> NotificationService:
-    return NotificationService(session)
+get_notification_service = service_dependency(NotificationService)
 
 
 @notification_router.get("", response_model=NotificationPageResponse)

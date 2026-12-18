@@ -1,13 +1,12 @@
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Response, status
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.event_desk.database.database import get_db_session
 from src.event_desk.dependencies.auth_dependencies import (
     AuthenticatedUser,
     get_current_user,
 )
+from src.event_desk.dependencies.service_dependencies import service_dependency
 from src.event_desk.schemas.bookings import (
     BookingCreateRequest,
     BookingCreateResponse,
@@ -15,13 +14,13 @@ from src.event_desk.schemas.bookings import (
 )
 from src.event_desk.service.booking_service import BookingService
 
-booking_router = APIRouter(tags=["Bookings"])
+booking_router = APIRouter(
+    tags=["Bookings"],
+    dependencies=[Depends(get_current_user)],
+)
 
 
-def get_booking_service(
-    session: AsyncSession = Depends(get_db_session),    #noqa
-) -> BookingService:
-    return BookingService(session)
+get_booking_service = service_dependency(BookingService)
 
 
 @booking_router.post(

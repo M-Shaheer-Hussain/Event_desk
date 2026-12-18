@@ -3,18 +3,10 @@ from contextlib import asynccontextmanager
 
 import uvicorn
 from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import select
-from sqlalchemy.orm import selectinload
 
 from src.event_desk.core.config import settings
-from src.event_desk.core.security import hash_password
-from src.event_desk.database.database import AsyncSessionLocal, engine
-from src.event_desk.models.permission import Permission  # noqa: F401
-from src.event_desk.models.role import Role
-from src.event_desk.models.role_permission import RolePermission
-from src.event_desk.models.roles_enum import ROLE_PERMISSION_KEYS, UserRole
-from src.event_desk.models.user import User
+from src.event_desk.core.security import configure_cors
+from src.event_desk.database.database import engine
 from src.event_desk.routers.audit_log_routes import audit_log_router
 from src.event_desk.routers.auth_routes import router as auth_router
 from src.event_desk.routers.booking_routes import booking_router
@@ -27,93 +19,15 @@ from src.event_desk.routers.notification_routes import notification_router
 from src.event_desk.routers.realtime_routes import realtime_router
 from src.event_desk.routers.review_routes import review_router
 from src.event_desk.routers.user_routes import admin_user_router, user_router
-from src.event_desk.schemas.auth import validate_gmail
 from src.event_desk.service.event_maintenance_service import EventMaintenanceService
-
-
-def validate_bootstrap_password(password: str) -> None:
-    requirements = (
-        len(password) >= 8,
-        any(char.islower() for char in password),
-        any(char.isupper() for char in password),
-        any(char.isdigit() for char in password),
-        any(not char.isalnum() and not char.isspace() for char in password),
-    )
-    if not all(requirements):
-        raise RuntimeError(
-            "ADMIN_PASSWORD must be at least 8 characters and include lowercase, "
-            "uppercase, numeric, and special characters."
-        )
-
-
-async def initialize_admin() -> None:
-    async with AsyncSessionLocal() as session:
-        existing_admins = (
-            await session.scalars(
-                select(User)
-                .join(User.role)
-                .where(Role.role_type == UserRole.ADMIN.value)
-            )
-        ).all()
-        if len(existing_admins) > 1:
-            raise RuntimeError("More than one admin account exists in the database.")
-        if existing_admins:
-            return
-
-        try:
-            admin_email = validate_gmail(settings.ADMIN_EMAIL)
-        except ValueError as exc:
-            raise RuntimeError("ADMIN_EMAIL must be a valid @gmail.com address.") from exc
-        validate_bootstrap_password(settings.ADMIN_PASSWORD)
-
-        admin_role = await session.scalar(
-            select(Role)
-            .options(
-                selectinload(Role.role_permissions).selectinload(
-                    RolePermission.permission
-                )
-            )
-            .where(Role.role_type == UserRole.ADMIN.value)
-        )
-        if admin_role is None or len(admin_role.role_permissions) < len(
-            ROLE_PERMISSION_KEYS[UserRole.ADMIN]
-        ):
-            raise RuntimeError(
-                "Admin role or permissions are missing. Apply the latest Alembic migrations."
-            )
-
-        user_result = await session.scalars(
-            select(User)
-            .where(User.email == admin_email)
-            .options(selectinload(User.role))
-        )
-        user = user_result.one_or_none()
-        hashed_password = await hash_password(settings.ADMIN_PASSWORD)
-
-        if user is None:
-            user = User(
-                full_name="admin",
-                email=admin_email,
-                hashed_password=hashed_password,
-                is_active=True,
-                role=admin_role,
-            )
-            session.add(user)
-        else:
-            user.full_name = "admin"
-            user.hashed_password = hashed_password
-            user.is_active = True
-            user.deleted_at = None
-            user.role = admin_role
-
-        await session.commit()
+from src.event_desk.service.user_service import UserService
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     maintenance_task = None
     try:
-        await initialize_admin()
+        await UserService.initialize_admin()
         maintenance_task = asyncio.create_task(
             EventMaintenanceService().run_periodically(),
             name="event-maintenance",
@@ -126,14 +40,8 @@ async def lifespan(app: FastAPI):
         await engine.dispose()
 
 
-app = FastAPI(title="Event Desk API", version="0.1.0", lifespan=lifespan)
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.CORS_ORIGINS,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+app = FastAPI(title=settings.APP_TITLE, version=settings.APP_VERSION, lifespan=lifespan)
+configure_cors(app)
 app.include_router(auth_router)
 app.include_router(audit_log_router)
 app.include_router(user_router)

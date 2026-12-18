@@ -1,11 +1,11 @@
 from datetime import UTC, datetime
-from math import ceil
 from uuid import UUID
 
 from fastapi import BackgroundTasks, HTTPException, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.event_desk.core.security import ensure_permissions
 from src.event_desk.dependencies.auth_dependencies import AuthenticatedUser
 from src.event_desk.models.notification import NotificationType
 from src.event_desk.models.review import Review
@@ -18,6 +18,7 @@ from src.event_desk.schemas.reviews import (
 )
 from src.event_desk.service.audit_log_service import record_audit
 from src.event_desk.service.notification_service import send_notification
+from src.event_desk.service.pagination_service import PaginationService
 
 
 class ReviewService:
@@ -32,7 +33,7 @@ class ReviewService:
         payload: ReviewCreateRequest,
         background_tasks: BackgroundTasks,
     ) -> Review:
-        self._require_permission(current_user, "reviews:create_if_booked")
+        ensure_permissions(current_user.permissions, "reviews:create_if_booked")
         if not await self.repo.has_eligible_booking(current_user.id, event_id):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -90,13 +91,7 @@ class ReviewService:
         self, event_id: UUID, page: int, page_size: int
     ) -> dict:
         reviews, total = await self.repo.list_for_event(event_id, page, page_size)
-        return {
-            "items": reviews,
-            "total": total,
-            "page": page,
-            "page_size": page_size,
-            "total_pages": ceil(total / page_size) if total else 0,
-        }
+        return PaginationService.paginated_response(reviews, total, page, page_size)
 
     async def update_review(
         self,
@@ -242,13 +237,3 @@ class ReviewService:
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You do not have permission to reply to this review",
         )
-
-    @staticmethod
-    def _require_permission(
-        current_user: AuthenticatedUser, permission: str
-    ) -> None:
-        if permission not in current_user.permissions:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="You do not have permission to perform this action",
-            )
