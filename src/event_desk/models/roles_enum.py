@@ -71,7 +71,7 @@ PERMISSION_DESCRIPTIONS = {
     "password:update_own": "Change own password",
     "users:read": "View all user accounts",
     "users:role:update": "Change another user's role",
-    "users:status:update": "Activate or deactivate an account",
+    "users:status:update": "Activate/deactivate, soft-delete, and restore user accounts",
     "events:create": "Create an event",
     "events:edit_own": "Edit an event owned by the organizer",
     "events:cancel_own": "Cancel an event owned by the organizer",
