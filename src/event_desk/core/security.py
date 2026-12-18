@@ -10,6 +10,10 @@ from pwdlib import PasswordHash
 from src.event_desk.core.config import settings
 
 password_hasher = PasswordHash.recommended()
+DUMMY_PASSWORD_HASH = (
+    "$argon2id$v=19$m=65536,t=3,p=4$6ljIrQd3EM2nJozZDcfskg$"
+    "FenAikH24MhGaq85IzqlJZGqaBxbJKRKwfjXYH9MioU"
+)
 
 async def hash_password(plain_password: str) -> str:
     return await asyncio.to_thread(password_hasher.hash, plain_password)

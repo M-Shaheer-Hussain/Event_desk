@@ -5,6 +5,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.event_desk.core.security import (
+    DUMMY_PASSWORD_HASH,
     create_access_token,
     generate_refresh_token,
     hash_password,
@@ -68,16 +69,16 @@ class AuthService:
     async def login_user(self, payload: LoginRequest):
         async with self.session.begin():
             user = await self.repo.get_user_by_email(payload.email)
-
-            if user:
-                password_hash = user.hashed_password
-            else:
-                raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid Username or Password")
-        
+            password_hash = (
+                user.hashed_password if user is not None else DUMMY_PASSWORD_HASH
+            )
             is_valid = await verify_password(payload.password, password_hash)
 
-            if not is_valid:
-                raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,detail="Invalid Username or Password")
+            if user is None or not is_valid:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Invalid Username or Password",
+                )
 
             if not user.is_active or user.deleted_at is not None:
                 raise HTTPException(
