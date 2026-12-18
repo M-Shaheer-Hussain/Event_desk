@@ -71,12 +71,16 @@ async def list_published_events(
     )
 
 
-@event_router.get("/managed", response_model=list[EventResponse])
+@event_router.get("/managed", response_model=EventPageResponse)
 async def list_managed_events(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
     current_user: AuthenticatedUser = Depends(get_current_user),    #noqa
     service: EventService = Depends(get_event_service)):    #noqa
 
-    return await service.list_managed_events(current_user)
+    return await service.list_managed_events(
+        current_user, page=page, page_size=page_size
+    )
 
 
 @event_router.post(
@@ -103,10 +107,11 @@ async def get_published_event(
 async def update_event(
     event_id: UUID,
     payload: EventUpdateRequest,
+    background_tasks: BackgroundTasks,
     current_user: AuthenticatedUser = Depends(get_current_user),    #noqa
     service: EventService = Depends(get_event_service)  #noqa
 ):
-    return await service.update_event(current_user, event_id, payload)
+    return await service.update_event(current_user, event_id, payload, background_tasks)
 
 
 @event_router.post("/{event_id}/publish", response_model=EventResponse)

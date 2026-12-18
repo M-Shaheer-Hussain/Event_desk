@@ -211,12 +211,7 @@ export function getEventSocketUrl(eventId: string): string {
   return `${wsBase}/ws/events/${eventId}`;
 }
 
-export function getNotificationsSocketUrl(accessToken: string): string {
-  const encoded = encodeURIComponent(accessToken);
-  if (import.meta.env.DEV) {
-    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    return `${protocol}//${window.location.host}/ws/notifications?token=${encoded}`;
-  }
+export function getNotificationsSocketUrl(): string {
   const wsBase = API_BASE_URL.replace(/^http/, "ws");
-  return `${wsBase}/ws/notifications?token=${encoded}`;
+  return `${wsBase}/ws/notifications`;
 }

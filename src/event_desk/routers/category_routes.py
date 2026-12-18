@@ -43,7 +43,7 @@ async def create_category(
     current_user: AuthenticatedUser = Depends(require_roles(UserRole.ADMIN)),   #noqa
     service: CategoryService = Depends(get_category_service),   #noqa
 ):
-    return await service.create_category(payload)
+    return await service.create_category(current_user, payload)
 
 
 @admin_category_router.patch("/{category_id}", response_model=CategoryResponse)
@@ -53,7 +53,7 @@ async def update_category(
     current_user: AuthenticatedUser = Depends(require_roles(UserRole.ADMIN)),   #noqa
     service: CategoryService = Depends(get_category_service),   #noqa
 ):
-    return await service.update_category(category_id, payload)
+    return await service.update_category(current_user, category_id, payload)
 
 
 @admin_category_router.delete(
@@ -64,5 +64,5 @@ async def delete_category(
     current_user: AuthenticatedUser = Depends(require_roles(UserRole.ADMIN)),   #noqa
     service: CategoryService = Depends(get_category_service),   #noqa
 ):
-    await service.delete_category(category_id)
+    await service.delete_category(current_user, category_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

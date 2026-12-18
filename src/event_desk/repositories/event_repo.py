@@ -73,26 +73,36 @@ class EventRepository:
         result = await self.session.scalars(query)
         return list(result.unique().all()), int(total or 0)
 
-    async def list_for_organizer(self, organizer_id: UUID):
-        result = await self.session.scalars(
-            select(Event)
-            .options(selectinload(Event.categories), selectinload(Event.tags))
-            .where(
-                Event.organizer_id == organizer_id,
-                Event.deleted_at.is_(None),
-            )
-            .order_by(Event.created_at.desc())
-        )
-        return list(result.all())
+    async def list_for_organizer(
+        self, organizer_id: UUID, page: int = 1, page_size: int = 20
+    ) -> tuple[list[Event], int]:
+        filters = [
+            Event.organizer_id == organizer_id,
+            Event.deleted_at.is_(None),
+        ]
+        return await self._list_paginated(filters, page, page_size)
 
-    async def list_all_active(self):
+    async def list_all_active(
+        self, page: int = 1, page_size: int = 20
+    ) -> tuple[list[Event], int]:
+        filters = [Event.deleted_at.is_(None)]
+        return await self._list_paginated(filters, page, page_size)
+
+    async def _list_paginated(
+        self, filters: list, page: int, page_size: int
+    ) -> tuple[list[Event], int]:
+        total = await self.session.scalar(
+            select(func.count(Event.id)).where(*filters)
+        )
         result = await self.session.scalars(
             select(Event)
             .options(selectinload(Event.categories), selectinload(Event.tags))
-            .where(Event.deleted_at.is_(None))
-            .order_by(Event.created_at.desc())
+            .where(*filters)
+            .order_by(Event.created_at.desc(), Event.id.asc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
         )
-        return list(result.all())
+        return list(result.unique().all()), int(total or 0)
 
     async def get_tags_by_names(self, names: list[str]) -> list[Tag]:
         if not names:

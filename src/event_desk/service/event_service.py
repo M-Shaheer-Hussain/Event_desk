@@ -7,7 +7,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.event_desk.dependencies.auth_dependencies import AuthenticatedUser
-from src.event_desk.models.audit_log import AuditLog
 from src.event_desk.models.category import Category
 from src.event_desk.models.event import Event, EventStatus
 from src.event_desk.models.notification import NotificationType
@@ -17,6 +16,7 @@ from src.event_desk.repositories.booking_repo import BookingRepository
 from src.event_desk.repositories.category_repo import CategoryRepository
 from src.event_desk.repositories.event_repo import EventRepository
 from src.event_desk.schemas.events import EventCreateRequest, EventUpdateRequest
+from src.event_desk.service.audit_log_service import record_audit
 from src.event_desk.service.notification_service import send_notifications_bulk
 
 
@@ -76,13 +76,28 @@ class EventService:
         return event
 
     async def list_managed_events(
-        self, current_user: AuthenticatedUser
-    ) -> list[Event]:
+        self,
+        current_user: AuthenticatedUser,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> dict:
         if current_user.role == UserRole.ADMIN:
             self._require_permission(current_user, "events:edit_any")
-            return await self.repo.list_all_active()
-        self._require_permission(current_user, "events:edit_own")
-        return await self.repo.list_for_organizer(current_user.id)
+            events, total = await self.repo.list_all_active(
+                page=page, page_size=page_size
+            )
+        else:
+            self._require_permission(current_user, "events:edit_own")
+            events, total = await self.repo.list_for_organizer(
+                current_user.id, page=page, page_size=page_size
+            )
+        return {
+            "items": events,
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+            "total_pages": ceil(total / page_size) if total else 0,
+        }
 
     async def create_event(
         self, current_user: AuthenticatedUser, payload: EventCreateRequest
@@ -104,15 +119,13 @@ class EventService:
         )
         self.session.add(event)
         await self.session.flush()
-        self.session.add(
-            AuditLog(
-                actor_user_id=current_user.id,
-                actor_email=current_user.email,
-                action="event.created",
-                entity_type="event",
-                entity_id=event.id,
-                details={"title": event.title},
-            )
+        record_audit(
+            self.session,
+            current_user,
+            "event.created",
+            "event",
+            event.id,
+            {"title": event.title},
         )
         await self.session.commit()
         return event
@@ -122,11 +135,28 @@ class EventService:
         current_user: AuthenticatedUser,
         event_id: UUID,
         payload: EventUpdateRequest,
+        background_tasks: BackgroundTasks,
     ) -> Event:
         event = await self._get_manageable_event(
             current_user, event_id, "events:edit_own", "events:edit_any"
         )
+        if event.status in (EventStatus.CANCELLED, EventStatus.COMPLETED):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Cancelled or completed events cannot be edited",
+            )
+
         update_fields = payload.model_fields_set
+        if (
+            "starts_at" in update_fields
+            and payload.starts_at is not None
+            and payload.starts_at <= datetime.now(UTC)
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Event start time must be in the future",
+            )
+
         if "total_tickets" in update_fields and payload.total_tickets is not None:
             booked_quantity = await self.booking_repo.get_active_ticket_count(event.id)
             if payload.total_tickets < booked_quantity:
@@ -138,6 +168,14 @@ class EventService:
                     ),
                 )
 
+        material_labels = {
+            "title": "title",
+            "venue": "venue",
+            "starts_at": "start time",
+            "ticket_price": "ticket price",
+        }
+        changed_fields: list[str] = []
+        changed_material_fields: list[str] = []
         for field_name in (
             "title",
             "description",
@@ -147,16 +185,52 @@ class EventService:
             "total_tickets",
         ):
             value = getattr(payload, field_name)
-            if field_name in update_fields and value is not None:
+            if (
+                field_name in update_fields
+                and value is not None
+                and getattr(event, field_name) != value
+            ):
                 setattr(event, field_name, value)
+                changed_fields.append(field_name)
+                if field_name == "starts_at":
+                    event.reminder_sent_at = None
+                if field_name in material_labels:
+                    changed_material_fields.append(material_labels[field_name])
 
         if "category_ids" in update_fields and payload.category_ids is not None:
             event.categories = await self._get_active_categories(payload.category_ids)
+            changed_fields.append("category_ids")
         if "tags" in update_fields and payload.tags is not None:
             event.tags = await self._resolve_tags(payload.tags)
+            changed_fields.append("tags")
 
+        booked_user_ids: list[UUID] = []
+        if event.status == EventStatus.PUBLISHED and changed_material_fields:
+            booked_user_ids = await self.booking_repo.list_active_user_ids_for_event(
+                event.id
+            )
+
+        if changed_fields:
+            record_audit(
+                self.session,
+                current_user,
+                "event.updated",
+                "event",
+                event.id,
+                {"title": event.title, "updated_fields": changed_fields},
+            )
         await self.session.commit()
         await self.session.refresh(event, attribute_names=["updated_at"])
+
+        if booked_user_ids:
+            changes_summary = ", ".join(changed_material_fields)
+            message = f"The event '{event.title}' has updated details ({changes_summary})."
+            background_tasks.add_task(
+                send_notifications_bulk,
+                booked_user_ids,
+                message,
+                NotificationType.EVENT,
+            )
         return event
 
     async def publish_event(
@@ -170,7 +244,20 @@ class EventService:
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Only draft events can be published",
             )
+        if event.starts_at <= datetime.now(UTC):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Cannot publish an event whose start time has already passed",
+            )
         event.status = EventStatus.PUBLISHED
+        record_audit(
+            self.session,
+            current_user,
+            "event.published",
+            "event",
+            event.id,
+            {"title": event.title},
+        )
         await self.session.commit()
         await self.session.refresh(event, attribute_names=["updated_at"])
         return event
@@ -195,15 +282,13 @@ class EventService:
             event.id
         )
         event.status = EventStatus.CANCELLED
-        self.session.add(
-            AuditLog(
-                actor_user_id=current_user.id,
-                actor_email=current_user.email,
-                action="event.cancelled",
-                entity_type="event",
-                entity_id=event.id,
-                details={"title": event.title},
-            )
+        record_audit(
+            self.session,
+            current_user,
+            "event.cancelled",
+            "event",
+            event.id,
+            {"title": event.title},
         )
         await self.session.commit()
         await self.session.refresh(event, attribute_names=["updated_at"])
@@ -234,6 +319,14 @@ class EventService:
                 detail="An event cannot be completed before its start time",
             )
         event.status = EventStatus.COMPLETED
+        record_audit(
+            self.session,
+            current_user,
+            "event.completed",
+            "event",
+            event.id,
+            {"title": event.title},
+        )
         await self.session.commit()
         await self.session.refresh(event, attribute_names=["updated_at"])
         return event
@@ -249,13 +342,41 @@ class EventService:
         )
         now = datetime.now(UTC)
         booked_user_ids: list[UUID] = []
+        cancelled_bookings: list[tuple[UUID, UUID, int]] = []
         if event.status != EventStatus.COMPLETED:
+            cancelled_bookings = await self.booking_repo.cancel_active_bookings_for_event(
+                event.id, now
+            )
             if event.status != EventStatus.CANCELLED:
-                booked_user_ids = await self.booking_repo.list_active_user_ids_for_event(
-                    event.id
+                booked_user_ids = list(
+                    dict.fromkeys(user_id for _, user_id, _ in cancelled_bookings)
                 )
-            await self.booking_repo.cancel_active_bookings_for_event(event.id, now)
+            for booking_id, booking_user_id, quantity in cancelled_bookings:
+                record_audit(
+                    self.session,
+                    current_user,
+                    "booking.cancelled",
+                    "booking",
+                    booking_id,
+                    {
+                        "event_id": str(event.id),
+                        "user_id": str(booking_user_id),
+                        "quantity": quantity,
+                        "reason": "event_deleted",
+                    },
+                )
         event.deleted_at = now
+        record_audit(
+            self.session,
+            current_user,
+            "event.deleted",
+            "event",
+            event.id,
+            {
+                "title": event.title,
+                "cancelled_bookings": len(cancelled_bookings),
+            },
+        )
         await self.session.commit()
         if booked_user_ids:
             message = f"The event '{event.title}' has been cancelled."

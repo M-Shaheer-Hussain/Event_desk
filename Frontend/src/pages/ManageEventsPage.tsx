@@ -14,6 +14,7 @@ import { ApiError } from "../api/client";
 import { eventApi } from "../api/services";
 import { hasPermission } from "../auth/permissions";
 import { EventFormModal } from "../components/EventFormModal";
+import { Pagination } from "../components/Pagination";
 import { ReviewsModal } from "../components/ReviewsSection";
 import { EventStatusBadge } from "../components/StatusBadge";
 import { useAuth } from "../context/AuthContext";
@@ -26,6 +27,9 @@ export function ManageEventsPage() {
   const { pushToast } = useToast();
 
   const [events, setEvents] = useState<EventResponse[]>([]);
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(0);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -33,25 +37,31 @@ export function ManageEventsPage() {
   const [editingEvent, setEditingEvent] = useState<EventResponse | null>(null);
   const [reviewEvent, setReviewEvent] = useState<EventResponse | null>(null);
 
-  const loadManaged = useCallback(async () => {
-    setLoading(true);
-    try {
-      const list = await eventApi.listManaged();
-      setEvents(list);
-    } catch (err) {
-      pushToast({
-        title: "Could not load managed events",
-        description: err instanceof ApiError ? err.message : undefined,
-        tone: "error",
-      });
-    } finally {
-      setLoading(false);
-    }
-  }, [pushToast]);
+  const loadManaged = useCallback(
+    async (targetPage = page) => {
+      setLoading(true);
+      try {
+        const res = await eventApi.listManaged(targetPage, 20);
+        setEvents(res.items);
+        setPage(res.page);
+        setTotal(res.total);
+        setTotalPages(res.total_pages);
+      } catch (err) {
+        pushToast({
+          title: "Could not load managed events",
+          description: err instanceof ApiError ? err.message : undefined,
+          tone: "error",
+        });
+      } finally {
+        setLoading(false);
+      }
+    },
+    [page, pushToast],
+  );
 
   useEffect(() => {
-    void loadManaged();
-  }, [loadManaged]);
+    void loadManaged(1);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const runAction = async (
     eventId: string,
@@ -247,6 +257,13 @@ export function ManageEventsPage() {
           })}
         </div>
       )}
+
+      <Pagination
+        page={page}
+        totalPages={totalPages}
+        total={total}
+        onPageChange={(next) => void loadManaged(next)}
+      />
 
       <EventFormModal
         isOpen={modalOpen}

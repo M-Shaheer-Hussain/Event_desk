@@ -11,6 +11,11 @@ export interface UserResponse {
   role: UserRole;
   is_active: boolean;
   created_at: string;
+  deleted_at?: string | null;
+}
+
+export interface UserPageResponse extends PageMeta {
+  items: UserResponse[];
 }
 
 export interface TokenResponse {

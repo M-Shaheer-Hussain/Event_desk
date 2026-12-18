@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, String, func, true
+from sqlalchemy import DateTime, ForeignKey, String, func, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.event_desk.database.database import Base
@@ -26,10 +26,11 @@ class User(Base):
     deleted_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True, default=None
     )
-
-    role: Mapped["Role"] = relationship(
-        back_populates="user", uselist=False, cascade="all, delete-orphan"
+    role_id: Mapped[UUID] = mapped_column(
+        ForeignKey("roles.id", ondelete="RESTRICT"), index=True, nullable=False
     )
+
+    role: Mapped["Role"] = relationship(back_populates="users")
     refresh_tokens: Mapped[list["RefreshToken"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )

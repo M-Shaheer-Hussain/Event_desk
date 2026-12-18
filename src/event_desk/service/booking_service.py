@@ -7,12 +7,12 @@ from fastapi import BackgroundTasks, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.event_desk.dependencies.auth_dependencies import AuthenticatedUser
-from src.event_desk.models.audit_log import AuditLog
 from src.event_desk.models.booking import Booking
 from src.event_desk.models.event import EventStatus
 from src.event_desk.models.notification import NotificationType
 from src.event_desk.repositories.booking_repo import BookingRepository
 from src.event_desk.schemas.bookings import BookingCreateRequest
+from src.event_desk.service.audit_log_service import record_audit
 from src.event_desk.service.notification_service import send_notification
 from src.event_desk.service.realtime_manager import realtime_manager
 
@@ -65,18 +65,13 @@ class BookingService:
                 event=event,
             )
             await self.repo.add_booking(booking)
-            self.session.add(
-                AuditLog(
-                    actor_user_id=current_user.id,
-                    actor_email=current_user.email,
-                    action="booking.created",
-                    entity_type="booking",
-                    entity_id=booking.id,
-                    details={
-                        "event_id": str(event.id),
-                        "quantity": payload.quantity,
-                    },
-                )
+            record_audit(
+                self.session,
+                current_user,
+                "booking.created",
+                "booking",
+                booking.id,
+                {"event_id": str(event.id), "quantity": payload.quantity},
             )
             remaining_tickets -= payload.quantity
             await self.session.commit()
@@ -129,18 +124,13 @@ class BookingService:
 
             booking.deleted_at = datetime.now(UTC)
             await self.session.flush()
-            self.session.add(
-                AuditLog(
-                    actor_user_id=current_user.id,
-                    actor_email=current_user.email,
-                    action="booking.cancelled",
-                    entity_type="booking",
-                    entity_id=booking.id,
-                    details={
-                        "event_id": str(event.id),
-                        "quantity": booking.quantity,
-                    },
-                )
+            record_audit(
+                self.session,
+                current_user,
+                "booking.cancelled",
+                "booking",
+                booking.id,
+                {"event_id": str(event.id), "quantity": booking.quantity},
             )
             booked_quantity = await self.repo.get_active_ticket_count(event.id)
             remaining_tickets = event.total_tickets - booked_quantity

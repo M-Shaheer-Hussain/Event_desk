@@ -4,14 +4,15 @@ EventDesk is a full-stack event operations, ticketing, and review platform built
 
 ## Key Features
 
-- **Authentication & Sessions (`/auth`)**: Registration (`@gmail.com` addresses), JWT access tokens, rotating SHA-256 hashed refresh tokens, and logout revocation.
+- **Authentication & Sessions (`/auth`)**: Intentional `@gmail.com`-only account policy (enforced consistently across registration, login, profile updates, and admin bootstrap), JWT access tokens, rotating family-tracked SHA-256 refresh tokens with reuse detection, per-IP/per-email/per-token rate limiting, and logout revocation.
 - **Role-Based Access Control**: Three roles (`admin`, `organizer`, `attendee`) backed by database `roles`, `permissions`, and `role_permissions` tables:
   - **Attendee**: Discover published events, filter/sort by category/tag/date/price, book and cancel tickets, receive notifications, and review completed events they booked.
   - **Organizer**: All attendee capabilities plus creating, editing, publishing, completing, cancelling, and soft-deleting their own events, and replying to reviews on their events.
   - **Admin**: Full platform oversight—user role/status management, soft-delete/restore users, category management, managing/cancelling any event or booking, moderating reviews, and viewing audit logs.
 - **Live Real-Time Updates**:
-  - `WS /ws/events/{event_id}` broadcasts live remaining ticket counts on bookings and cancellations.
-  - `WS /ws/notifications` delivers real-time booking, event, and review notifications.
+  - `WS /ws/events/{event_id}` broadcasts live remaining ticket counts on bookings and cancellations (enforces `CORS_ORIGINS` origin check and per-event connection cap).
+  - `WS /ws/notifications` delivers real-time booking, event, and review notifications using post-connect token authentication.
+  - **Single-worker limit**: `RealtimeManager` stores active WebSocket connections in process memory, so run Uvicorn as a single worker (`--workers 1`) unless backed by an external pub/sub broker such as Redis.
 - **Automated Maintenance**: On startup, a periodic background task (`EventMaintenanceService`, running every 60 seconds) sends 24-hour reminder notifications to booked attendees and automatically transitions past-start published events to `completed`.
 - **Audit Logging**: Tracks key mutations (user role changes, event creation/cancellation, booking creation/cancellation) in `audit_logs`.
 
@@ -43,8 +44,9 @@ EventDesk is a full-stack event operations, ticketing, and review platform built
    - `JWT_ALGORITHM`: Set to `HS256`.
    - `ACCESS_TOKEN_EXPIRE_MINUTES` / `REFRESH_TOKEN_EXPIRE_DAYS`: Token lifetimes (e.g. `100` and `70`).
    - `DB_POOL_SIZE` / `DB_MAX_OVERFLOW`: Integer pool settings (e.g. `5` and `10`).
-   - `ADMIN_EMAIL`: Must be a valid `@gmail.com` address (bootstrapped on first startup).
+   - `ADMIN_EMAIL`: Must be a valid `@gmail.com` address (intentional product policy, bootstrapped on first startup).
    - `ADMIN_PASSWORD`: Must be at least 8 characters and include **lowercase, uppercase, numeric, and special** characters.
+   - `CORS_ORIGINS`: Allowed browser origins for CORS and WebSocket `Origin` validation (defaults to `["http://localhost:5173"]`).
 
 ### 2. Frontend Setup
 

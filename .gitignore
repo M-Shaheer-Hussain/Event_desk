@@ -1,5 +1,4 @@
 .env
-Frontend/
 
 # Python-generated files
 __pycache__/
@@ -17,3 +16,9 @@ wheels/
 !erd/Final_ERD.png
 .env
 .vscode/*.db
+
+# Frontend artifacts and dependencies
+Frontend/node_modules/
+Frontend/.vite/
+Frontend/.env
+*.tsbuildinfo
