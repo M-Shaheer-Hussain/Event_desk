@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.event_desk.database.database import get_db_session
 from src.event_desk.dependencies.auth_dependencies import (
     AuthenticatedUser,
+    get_current_user,
     require_permissions,
 )
 from src.event_desk.schemas.audit_logs import AuditLogPageResponse
@@ -33,7 +34,7 @@ async def list_audit_logs(
     action: str | None = Query(default=None, min_length=1, max_length=100),
     entity_type: str | None = Query(default=None, min_length=1, max_length=50),
     actor_user_id: UUID | None = None,
-    current_user: AuthenticatedUser = Depends(require_audit_logs_view), #noqa
+    current_user: AuthenticatedUser = Depends(get_current_user), #noqa
     service: AuditLogService = Depends(get_audit_log_service),  #noqa
 ):
     return await service.list_logs(

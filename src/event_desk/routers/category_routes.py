@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.event_desk.database.database import get_db_session
 from src.event_desk.dependencies.auth_dependencies import (
     AuthenticatedUser,
+    get_current_user,
     require_permissions,
     require_roles,
 )
@@ -50,7 +51,7 @@ async def list_categories(
 )
 async def create_category(
     payload: CategoryCreateRequest,
-    current_user: AuthenticatedUser = Depends(require_admin),   #noqa
+    current_user: AuthenticatedUser = Depends(get_current_user),   #noqa
     service: CategoryService = Depends(get_category_service),   #noqa
 ):
     return await service.create_category(current_user, payload)
@@ -60,7 +61,7 @@ async def create_category(
 async def update_category(
     category_id: UUID,
     payload: CategoryUpdateRequest,
-    current_user: AuthenticatedUser = Depends(require_admin),   #noqa
+    current_user: AuthenticatedUser = Depends(get_current_user),   #noqa
     service: CategoryService = Depends(get_category_service),   #noqa
 ):
     return await service.update_category(current_user, category_id, payload)
@@ -71,7 +72,7 @@ async def update_category(
 )
 async def delete_category(
     category_id: UUID,
-    current_user: AuthenticatedUser = Depends(require_admin),   #noqa
+    current_user: AuthenticatedUser = Depends(get_current_user),   #noqa
     service: CategoryService = Depends(get_category_service),   #noqa
 ):
     await service.delete_category(current_user, category_id)
