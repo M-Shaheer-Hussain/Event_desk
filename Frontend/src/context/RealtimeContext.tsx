@@ -66,11 +66,11 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
     const connect = () => {
       if (disposed) return;
       setNotificationsStatus("connecting");
-      socket = new WebSocket(getNotificationsSocketUrl(accessToken));
+      socket = new WebSocket(getNotificationsSocketUrl());
 
       socket.onopen = () => {
-        if (!disposed) {
-          setNotificationsStatus("connected");
+        if (!disposed && socket) {
+          socket.send(JSON.stringify({ type: "auth", token: accessToken }));
         }
       };
 
@@ -80,6 +80,10 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
             type?: string;
             message?: string;
           };
+          if (payload.type === "auth_ok") {
+            setNotificationsStatus("connected");
+            return;
+          }
           if (payload.type === "notification" && payload.message) {
             pushToast({
               title: "New notification",
@@ -94,10 +98,12 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
         }
       };
 
-      socket.onclose = () => {
+      socket.onclose = (event) => {
         if (disposed) return;
         setNotificationsStatus("disconnected");
-        reconnectTimerRef.current = window.setTimeout(connect, 4000);
+        if (event.code !== 1008) {
+          reconnectTimerRef.current = window.setTimeout(connect, 4000);
+        }
       };
 
       socket.onerror = () => {

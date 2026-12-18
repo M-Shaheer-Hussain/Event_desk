@@ -15,8 +15,11 @@ class RealtimeManager:
         async with self._connections_lock:
             self._event_connections.setdefault(event_id, set()).add(websocket)
 
-    async def connect_to_user(self, user_id: UUID, websocket: WebSocket) -> None:
-        await websocket.accept()
+    async def connect_to_user(
+        self, user_id: UUID, websocket: WebSocket, *, accept: bool = True
+    ) -> None:
+        if accept:
+            await websocket.accept()
         async with self._connections_lock:
             self._user_connections.setdefault(user_id, set()).add(websocket)
 

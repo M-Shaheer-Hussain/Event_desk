@@ -1,3 +1,5 @@
+import asyncio
+import json
 from uuid import UUID
 
 import jwt
@@ -12,6 +14,7 @@ from src.event_desk.models.user import User
 from src.event_desk.service.realtime_manager import realtime_manager
 
 realtime_router = APIRouter()
+WS_AUTH_TIMEOUT_SECONDS = 10
 
 
 def _extract_bearer_token(websocket: WebSocket) -> str | None:
@@ -21,6 +24,27 @@ def _extract_bearer_token(websocket: WebSocket) -> str | None:
         if scheme.lower() == "bearer" and token.strip():
             return token.strip()
     return None
+
+
+async def _authenticate_user_token(access_token: str) -> tuple[UUID | None, str | None]:
+    try:
+        token_payload = decode_access_token(access_token)
+        user_id = UUID(token_payload["sub"])
+    except (jwt.InvalidTokenError, KeyError, ValueError):
+        return None, "Invalid access token"
+
+    async with AsyncSessionLocal() as session:
+        user = await session.scalar(
+            select(User).where(
+                User.id == user_id,
+                User.is_active.is_(True),
+                User.deleted_at.is_(None),
+            )
+        )
+
+    if user is None:
+        return None, "User account is unavailable"
+    return user_id, None
 
 
 @realtime_router.websocket("/ws/events/{event_id}")
@@ -70,33 +94,51 @@ async def event_ticket_updates(
 async def user_notifications(
     websocket: WebSocket,
 ):
-    access_token = _extract_bearer_token(websocket)
-    if access_token is None:
-        await websocket.close(code=1008, reason="Access token required")
-        return
-
-    try:
-        token_payload = decode_access_token(access_token)
-        user_id = UUID(token_payload["sub"])
-    except (jwt.InvalidTokenError, KeyError, ValueError):
-        await websocket.close(code=1008, reason="Invalid access token")
-        return
-
-    async with AsyncSessionLocal() as session:
-        user = await session.scalar(
-            select(User).where(
-                User.id == user_id,
-                User.is_active.is_(True),
-                User.deleted_at.is_(None),
+    header_token = _extract_bearer_token(websocket)
+    if header_token is not None:
+        user_id, error_reason = await _authenticate_user_token(header_token)
+        if user_id is None:
+            await websocket.close(code=1008, reason=error_reason or "Invalid access token")
+            return
+        await realtime_manager.connect_to_user(user_id, websocket)
+    else:
+        await websocket.accept()
+        try:
+            raw_message = await asyncio.wait_for(
+                websocket.receive_text(),
+                timeout=WS_AUTH_TIMEOUT_SECONDS,
             )
+        except TimeoutError:
+            await websocket.close(code=1008, reason="Authentication timeout")
+            return
+        except WebSocketDisconnect:
+            return
+
+        try:
+            auth_payload = json.loads(raw_message)
+        except json.JSONDecodeError:
+            await websocket.close(code=1008, reason="Access token required")
+            return
+
+        if (
+            not isinstance(auth_payload, dict)
+            or auth_payload.get("type") != "auth"
+            or not isinstance(auth_payload.get("token"), str)
+            or not auth_payload["token"].strip()
+        ):
+            await websocket.close(code=1008, reason="Access token required")
+            return
+
+        user_id, error_reason = await _authenticate_user_token(
+            auth_payload["token"].strip()
         )
+        if user_id is None:
+            await websocket.close(code=1008, reason=error_reason or "Invalid access token")
+            return
 
-    # DB session is closed here before keeping the WebSocket open
-    if user is None:
-        await websocket.close(code=1008, reason="User account is unavailable")
-        return
+        await realtime_manager.connect_to_user(user_id, websocket, accept=False)
+        await websocket.send_json({"type": "auth_ok"})
 
-    await realtime_manager.connect_to_user(user_id, websocket)
     try:
         while True:
             await websocket.receive_text()
