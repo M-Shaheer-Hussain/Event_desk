@@ -15,7 +15,7 @@ from src.event_desk.models.user import User
 from src.event_desk.service.realtime_manager import realtime_manager
 
 realtime_router = APIRouter()
-WS_AUTH_TIMEOUT_SECONDS = 10
+
 
 
 def _is_allowed_origin(websocket: WebSocket) -> bool:
@@ -137,7 +137,7 @@ async def user_notifications(
         try:
             raw_message = await asyncio.wait_for(
                 websocket.receive_text(),
-                timeout=WS_AUTH_TIMEOUT_SECONDS,
+                timeout=settings.WS_AUTH_TIMEOUT_SECONDS,
             )
         except TimeoutError:
             await websocket.close(code=1008, reason="Authentication timeout")

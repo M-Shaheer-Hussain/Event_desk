@@ -6,6 +6,7 @@ from uuid import UUID
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.event_desk.core.config import settings
 from src.event_desk.database.database import AsyncSessionLocal
 from src.event_desk.dependencies.auth_dependencies import AuthenticatedUser
 from src.event_desk.models.notification import Notification, NotificationType
@@ -14,7 +15,6 @@ from src.event_desk.service.realtime_manager import realtime_manager
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_NOTIFICATION_BATCH_SIZE = 500
 
 
 def stage_notifications(
@@ -89,7 +89,7 @@ async def send_notifications_bulk(
     user_ids: Iterable[UUID],
     message: str,
     notification_type: NotificationType = NotificationType.EVENT,
-    batch_size: int = DEFAULT_NOTIFICATION_BATCH_SIZE,
+    batch_size: int = settings.DEFAULT_NOTIFICATION_BATCH_SIZE,
 ) -> None:
     if batch_size < 1:
         raise ValueError("batch_size must be at least 1")

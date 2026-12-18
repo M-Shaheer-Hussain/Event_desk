@@ -1,8 +1,9 @@
 import asyncio
 import logging
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from uuid import UUID
 
+from src.event_desk.core.config import settings
 from src.event_desk.database.database import AsyncSessionLocal
 from src.event_desk.models.event import EventStatus
 from src.event_desk.models.notification import NotificationType
@@ -17,14 +18,13 @@ from src.event_desk.service.notification_service import (
 
 logger = logging.getLogger(__name__)
 
-REMINDER_LEAD_TIME = timedelta(hours=24)
-JOB_INTERVAL_SECONDS = 60
+
 
 
 class EventMaintenanceService:
     async def process_due_events(self) -> None:
         now = datetime.now(UTC)
-        reminder_cutoff = now + REMINDER_LEAD_TIME
+        reminder_cutoff = now + settings.REMINDER_LEAD_TIME
         reminders: list[tuple[UUID, str]] = []
         reminder_event_count = 0
 
@@ -86,4 +86,4 @@ class EventMaintenanceService:
                 await self.process_due_events()
             except Exception:
                 logger.exception("Scheduled event maintenance failed")
-            await asyncio.sleep(JOB_INTERVAL_SECONDS)
+            await asyncio.sleep(settings.JOB_INTERVAL_SECONDS)
