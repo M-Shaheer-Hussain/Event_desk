@@ -1,7 +1,7 @@
 """Clarify the scope of the user status permission."""
 
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 
 revision = "d1e2f3a4b5c6"
 down_revision = "c8f3a9d1e2b4"

@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.event_desk.database.database import get_db_session
 from src.event_desk.dependencies.auth_dependencies import (
     AuthenticatedUser,
+    get_current_user,
     require_permissions,
 )
 from src.event_desk.schemas.auth import UserPageResponse, UserResponse
@@ -24,8 +25,16 @@ require_users_read = require_permissions("users:read")
 require_users_role_update = require_permissions("users:role:update")
 require_users_status_update = require_permissions("users:status:update")
 
-user_router = APIRouter(prefix="/users", tags=["Users"])
-admin_user_router = APIRouter(prefix="/admin/users", tags=["Admin users"])
+user_router = APIRouter(
+    prefix="/users",
+    tags=["Users"],
+    dependencies=[Depends(get_current_user)],
+)
+admin_user_router = APIRouter(
+    prefix="/admin/users",
+    tags=["Admin users"],
+    dependencies=[Depends(get_current_user)],
+)
 
 
 def get_user_service(session: AsyncSession = Depends(get_db_session)):   # noqa

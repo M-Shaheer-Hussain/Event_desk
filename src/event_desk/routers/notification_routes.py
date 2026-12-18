@@ -19,6 +19,7 @@ from src.event_desk.service.notification_service import NotificationService
 notification_router = APIRouter(
     prefix="/notifications",
     tags=["Notifications"],
+    dependencies=[Depends(get_current_user)],
 )
 
 

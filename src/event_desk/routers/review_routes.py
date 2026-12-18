@@ -21,7 +21,10 @@ from src.event_desk.service.review_service import ReviewService
 
 require_events_view_published = require_permissions("events:view_published")
 
-review_router = APIRouter(tags=["Reviews"])
+review_router = APIRouter(
+    tags=["Reviews"],
+    dependencies=[Depends(get_current_user)],
+)
 
 
 def get_review_service(

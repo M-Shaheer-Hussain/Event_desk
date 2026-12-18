@@ -29,7 +29,11 @@ from src.event_desk.service.event_service import EventService
 
 require_events_view_published = require_permissions("events:view_published")
 
-event_router = APIRouter(prefix="/events", tags=["Events"])
+event_router = APIRouter(
+    prefix="/events",
+    tags=["Events"],
+    dependencies=[Depends(get_current_user)],
+)
 
 
 def get_event_service(
