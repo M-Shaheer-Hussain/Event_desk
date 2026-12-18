@@ -16,7 +16,12 @@ from src.event_desk.models.refresh_token import RefreshToken
 from src.event_desk.models.roles_enum import ROLE_PERMISSION_KEYS
 from src.event_desk.models.user import User
 from src.event_desk.repositories.user_repo import AuthRepository
-from src.event_desk.schemas.auth import LoginRequest, RegisterRequest, TokenResponse
+from src.event_desk.schemas.auth import (
+    LoginRequest,
+    RegisterRequest,
+    TokenResponse,
+    validate_password_strength,
+)
 from src.event_desk.service.audit_log_service import record_audit
 
 logger = logging.getLogger(__name__)
@@ -31,18 +36,13 @@ class AuthService:
 
     @staticmethod
     def validate_bootstrap_password(password: str) -> None:
-        requirements = (
-            len(password) >= 8,
-            any(char.islower() for char in password),
-            any(char.isupper() for char in password),
-            any(char.isdigit() for char in password),
-            any(not char.isalnum() and not char.isspace() for char in password),
-        )
-        if not all(requirements):
+        try:
+            validate_password_strength(password)
+        except ValueError as exc:
             raise RuntimeError(
                 "ADMIN_PASSWORD must be at least 8 characters and include lowercase, "
                 "uppercase, numeric, and special characters."
-            )
+            ) from exc
 
     @staticmethod
     async def hash_password(plain_password: str) -> str:

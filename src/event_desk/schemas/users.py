@@ -7,24 +7,7 @@ from pydantic import (
 )
 
 from src.event_desk.models.roles_enum import UserRole
-from src.event_desk.schemas.auth import validate_gmail
-
-
-def validate_password_strength(value: str) -> str:
-    requirements = (
-        (len(value) >= 8, "at least 8 characters long"),
-        (any(char.islower() for char in value), "at least one lowercase letter"),
-        (any(char.isupper() for char in value), "at least one uppercase letter"),
-        (any(char.isdigit() for char in value), "at least one number"),
-        (
-            any(not char.isalnum() and not char.isspace() for char in value),
-            "at least one special character",
-        ),
-    )
-    missing = [description for passed, description in requirements if not passed]
-    if missing:
-        raise ValueError("Password must contain " + ", ".join(missing))
-    return value
+from src.event_desk.schemas.auth import validate_gmail, validate_password_strength
 
 
 class ProfileUpdateRequest(BaseModel):

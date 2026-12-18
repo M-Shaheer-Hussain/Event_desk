@@ -6,6 +6,23 @@ from pydantic import AliasPath, BaseModel, ConfigDict, EmailStr, Field, field_va
 from src.event_desk.models.roles_enum import UserRole
 
 
+def validate_password_strength(value: str) -> str:
+    requirements = (
+        (len(value) >= 8, "at least 8 characters long"),
+        (any(char.islower() for char in value), "at least one lowercase letter"),
+        (any(char.isupper() for char in value), "at least one uppercase letter"),
+        (any(char.isdigit() for char in value), "at least one number"),
+        (
+            any(not char.isalnum() and not char.isspace() for char in value),
+            "at least one special character",
+        ),
+    )
+    missing = [description for passed, description in requirements if not passed]
+    if missing:
+        raise ValueError("Password must contain " + ", ".join(missing))
+    return value
+
+
 def validate_gmail(value: str) -> str:
     """Normalize and enforce EventDesk's intentional @gmail.com-only email policy.
 
@@ -48,17 +65,7 @@ class RegisterRequest(BaseModel):
     @field_validator("password")
     @classmethod
     def check_password_strength(cls, v: str) -> str:
-        requirements = (
-            (len(v) >= 8, "at least 8 characters long"),
-            (any(char.islower() for char in v), "at least one lowercase letter"),
-            (any(char.isupper() for char in v), "at least one uppercase letter"),
-            (any(char.isdigit() for char in v), "at least one number"),
-            (any(not char.isalnum() and not char.isspace() for char in v),"at least one special character",)
-        )
-        missing = [description for passed, description in requirements if not passed]
-        if missing:
-            raise ValueError("Password must contain " + ", ".join(missing))
-        return v
+        return validate_password_strength(v)
 
 class UserResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
