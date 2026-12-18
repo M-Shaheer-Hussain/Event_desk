@@ -8,7 +8,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.event_desk.core.security import hash_password, verify_password
 from src.event_desk.dependencies.auth_dependencies import AuthenticatedUser
-from src.event_desk.models.audit_log import AuditLog
 from src.event_desk.models.refresh_token import RefreshToken
 from src.event_desk.models.role import Role
 from src.event_desk.models.role_permission import RolePermission
@@ -20,6 +19,7 @@ from src.event_desk.schemas.users import (
     UserRoleUpdateRequest,
     UserStatusUpdateRequest,
 )
+from src.event_desk.service.audit_log_service import record_audit
 
 
 class UserService:
@@ -35,10 +35,25 @@ class UserService:
 
     async def update_profile(self, current_user: AuthenticatedUser, payload: ProfileUpdateRequest):
         user = await self.get_profile(current_user)
-        if payload.full_name is not None:
+        changes: dict[str, dict[str, str]] = {}
+        if payload.full_name is not None and payload.full_name != user.full_name:
+            changes["full_name"] = {"old": user.full_name, "new": payload.full_name}
             user.full_name = payload.full_name
         if payload.email is not None:
-            user.email = str(payload.email)
+            new_email = str(payload.email)
+            if new_email != user.email:
+                changes["email"] = {"old": user.email, "new": new_email}
+                user.email = new_email
+
+        if changes:
+            record_audit(
+                self.session,
+                current_user,
+                "user.profile_updated",
+                "user",
+                user.id,
+                {"changes": changes},
+            )
 
         try:
             await self.session.commit()
@@ -60,6 +75,14 @@ class UserService:
 
         user.hashed_password = await hash_password(payload.new_password)
         await self._revoke_refresh_tokens(user.id)
+        record_audit(
+            self.session,
+            current_user,
+            "user.password_changed",
+            "user",
+            user.id,
+            {"target_email": user.email},
+        )
         await self.session.commit()
 
     async def list_users(self, include_deleted: bool = False):
@@ -105,25 +128,24 @@ class UserService:
                 RolePermission(permission=permission) for permission in permissions
             ]
         if previous_role != payload.role.value:
-            self.session.add(
-                AuditLog(
-                    actor_user_id=current_user.id,
-                    actor_email=current_user.email,
-                    action="user.role_changed",
-                    entity_type="user",
-                    entity_id=user.id,
-                    details={
-                        "target_email": user.email,
-                        "previous_role": previous_role,
-                        "new_role": payload.role.value,
-                    },
-                )
+            record_audit(
+                self.session,
+                current_user,
+                "user.role_changed",
+                "user",
+                user.id,
+                {
+                    "target_email": user.email,
+                    "previous_role": previous_role,
+                    "new_role": payload.role.value,
+                },
             )
         await self.session.commit()
         return user
 
     async def update_status(self,current_user: AuthenticatedUser,user_id: UUID,payload: UserStatusUpdateRequest):
         user = await self._get_user_or_404(user_id)
+        previous_is_active = user.is_active
         if user.id == current_user.id and not payload.is_active:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -146,6 +168,19 @@ class UserService:
         user.is_active = payload.is_active
         if not payload.is_active:
             await self._revoke_refresh_tokens(user.id)
+        if previous_is_active != payload.is_active:
+            record_audit(
+                self.session,
+                current_user,
+                "user.status_changed",
+                "user",
+                user.id,
+                {
+                    "target_email": user.email,
+                    "previous_is_active": previous_is_active,
+                    "is_active": payload.is_active,
+                },
+            )
         await self.session.commit()
         return user
 
@@ -167,9 +202,17 @@ class UserService:
         user.deleted_at = datetime.now(UTC)
         user.is_active = False
         await self._revoke_refresh_tokens(user.id)
+        record_audit(
+            self.session,
+            current_user,
+            "user.deleted",
+            "user",
+            user.id,
+            {"target_email": user.email},
+        )
         await self.session.commit()
 
-    async def restore_user(self, user_id: UUID):
+    async def restore_user(self, current_user: AuthenticatedUser, user_id: UUID):
         user = await self._get_user_or_404(user_id)
         if user.deleted_at is None:
             raise HTTPException(
@@ -178,6 +221,14 @@ class UserService:
             )
         user.deleted_at = None
         user.is_active = True
+        record_audit(
+            self.session,
+            current_user,
+            "user.restored",
+            "user",
+            user.id,
+            {"target_email": user.email},
+        )
         await self.session.commit()
         return user
 

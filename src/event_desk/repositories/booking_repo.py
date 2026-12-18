@@ -40,15 +40,17 @@ class BookingRepository:
 
     async def cancel_active_bookings_for_event(
         self, event_id: UUID, deleted_at: datetime
-    ) -> None:
-        await self.session.execute(
+    ) -> list[tuple[UUID, UUID, int]]:
+        result = await self.session.execute(
             update(Booking)
             .where(
                 Booking.event_id == event_id,
                 Booking.deleted_at.is_(None),
             )
             .values(deleted_at=deleted_at)
+            .returning(Booking.id, Booking.user_id, Booking.quantity)
         )
+        return [(row.id, row.user_id, row.quantity) for row in result.all()]
 
     async def add_booking(self, booking: Booking) -> None:
         self.session.add(booking)

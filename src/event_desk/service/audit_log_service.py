@@ -1,11 +1,33 @@
 from math import ceil
+from typing import Any
 from uuid import UUID
 
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.event_desk.dependencies.auth_dependencies import AuthenticatedUser
+from src.event_desk.models.audit_log import AuditLog
 from src.event_desk.repositories.audit_log_repo import AuditLogRepository
+
+
+def record_audit(
+    session: AsyncSession,
+    actor: AuthenticatedUser | None,
+    action: str,
+    entity_type: str,
+    entity_id: UUID,
+    details: dict[str, Any] | None = None,
+) -> AuditLog:
+    entry = AuditLog(
+        actor_user_id=actor.id if actor is not None else None,
+        actor_email=actor.email if actor is not None else None,
+        action=action,
+        entity_type=entity_type,
+        entity_id=entity_id,
+        details=details,
+    )
+    session.add(entry)
+    return entry
 
 
 class AuditLogService:

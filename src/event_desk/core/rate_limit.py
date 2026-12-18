@@ -85,7 +85,6 @@ auth_rate_limiter = SlidingWindowRateLimiter()
 
 
 def limit_auth_ip(action: str, limit_attr: str, detail: str):
-    """Create a FastAPI dependency that enforces per-IP rate limits."""
 
     async def dependency(request: Request) -> None:
         client_ip = get_client_ip(request)

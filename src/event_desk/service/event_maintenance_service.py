@@ -9,6 +9,7 @@ from src.event_desk.models.notification import NotificationType
 from src.event_desk.repositories.event_maintenance_repo import (
     EventMaintenanceRepository,
 )
+from src.event_desk.service.audit_log_service import record_audit
 from src.event_desk.service.notification_service import (
     deliver_live_notifications,
     stage_notifications,
@@ -56,6 +57,14 @@ class EventMaintenanceService:
                 for event in events_to_complete:
                     event.status = EventStatus.COMPLETED
                     event.updated_at = now
+                    record_audit(
+                        session,
+                        None,
+                        "event.completed",
+                        "event",
+                        event.id,
+                        {"title": event.title, "source": "event_maintenance"},
+                    )
 
                 await session.commit()
             except Exception:
