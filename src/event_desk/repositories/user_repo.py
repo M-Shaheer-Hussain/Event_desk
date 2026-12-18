@@ -86,16 +86,29 @@ class AuthRepository:
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()
 
-    async def list_users(self, include_deleted: bool = False):
+    async def list_users(
+        self,
+        include_deleted: bool = False,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> tuple[list[User], int]:
+        filters = []
+        if not include_deleted:
+            filters.append(User.deleted_at.is_(None))
+
+        total = await self.session.scalar(
+            select(func.count(User.id)).where(*filters)
+        )
         stmt = (
             select(User)
             .options(selectinload(User.role))
+            .where(*filters)
             .order_by(User.created_at, User.id)
+            .offset((page - 1) * page_size)
+            .limit(page_size)
         )
-        if not include_deleted:
-            stmt = stmt.where(User.deleted_at.is_(None))
         result = await self.session.execute(stmt)
-        return list(result.scalars().all())
+        return list(result.scalars().all()), int(total or 0)
 
     async def count_admins(self):
         stmt = (

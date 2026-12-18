@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from math import ceil
 from uuid import UUID
 
 from fastapi import HTTPException, status
@@ -83,8 +84,24 @@ class UserService:
         )
         await self.session.commit()
 
-    async def list_users(self, include_deleted: bool = False):
-        return await self.repo.list_users(include_deleted=include_deleted)
+    async def list_users(
+        self,
+        include_deleted: bool = False,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> dict:
+        users, total = await self.repo.list_users(
+            include_deleted=include_deleted,
+            page=page,
+            page_size=page_size,
+        )
+        return {
+            "items": users,
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+            "total_pages": ceil(total / page_size) if total else 0,
+        }
 
     async def update_role(self,current_user: AuthenticatedUser,user_id: UUID,payload: UserRoleUpdateRequest):
         user = await self._get_user_or_404(user_id)

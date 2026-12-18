@@ -8,7 +8,7 @@ from src.event_desk.dependencies.auth_dependencies import (
     AuthenticatedUser,
     require_permissions,
 )
-from src.event_desk.schemas.auth import UserResponse
+from src.event_desk.schemas.auth import UserPageResponse, UserResponse
 from src.event_desk.schemas.users import (
     PasswordChangeRequest,
     ProfileUpdateRequest,
@@ -46,10 +46,19 @@ async def change_my_password(payload: PasswordChangeRequest,
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@admin_user_router.get("", response_model=list[UserResponse])
-async def list_users(include_deleted: bool = Query(default=False),x: AuthenticatedUser = Depends(require_permissions("users:read")),service: UserService = Depends(get_user_service)):  #noqa
-    
-    return await service.list_users(include_deleted=include_deleted)
+@admin_user_router.get("", response_model=UserPageResponse)
+async def list_users(
+    include_deleted: bool = Query(default=False),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    x: AuthenticatedUser = Depends(require_permissions("users:read")),  # noqa
+    service: UserService = Depends(get_user_service),  # noqa
+):
+    return await service.list_users(
+        include_deleted=include_deleted,
+        page=page,
+        page_size=page_size,
+    )
 
 
 @admin_user_router.patch("/{user_id}/role", response_model=UserResponse)

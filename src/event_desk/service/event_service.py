@@ -76,13 +76,28 @@ class EventService:
         return event
 
     async def list_managed_events(
-        self, current_user: AuthenticatedUser
-    ) -> list[Event]:
+        self,
+        current_user: AuthenticatedUser,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> dict:
         if current_user.role == UserRole.ADMIN:
             self._require_permission(current_user, "events:edit_any")
-            return await self.repo.list_all_active()
-        self._require_permission(current_user, "events:edit_own")
-        return await self.repo.list_for_organizer(current_user.id)
+            events, total = await self.repo.list_all_active(
+                page=page, page_size=page_size
+            )
+        else:
+            self._require_permission(current_user, "events:edit_own")
+            events, total = await self.repo.list_for_organizer(
+                current_user.id, page=page, page_size=page_size
+            )
+        return {
+            "items": events,
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+            "total_pages": ceil(total / page_size) if total else 0,
+        }
 
     async def create_event(
         self, current_user: AuthenticatedUser, payload: EventCreateRequest

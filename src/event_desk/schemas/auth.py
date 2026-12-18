@@ -6,7 +6,12 @@ from pydantic import AliasPath, BaseModel, ConfigDict, EmailStr, Field, field_va
 from src.event_desk.models.roles_enum import UserRole
 
 
-def validate_gmail(value: str):
+def validate_gmail(value: str) -> str:
+    """Normalize and enforce EventDesk's intentional @gmail.com-only email policy.
+
+    All user accounts (attendees, organizers, and the bootstrapped admin) are
+    restricted to @gmail.com addresses across registration, login, and profile updates.
+    """
     normalized = value.strip().lower()
     if not normalized.endswith("@gmail.com"):
         raise ValueError("Email address must end with @gmail.com")
@@ -65,6 +70,15 @@ class UserResponse(BaseModel):
     role: UserRole = Field(validation_alias=AliasPath("role", "role_type"))
     is_active: bool
     created_at: datetime
+    deleted_at: datetime | None = None
+
+
+class UserPageResponse(BaseModel):
+    items: list[UserResponse]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
 
 
 class LoginRequest(BaseModel):

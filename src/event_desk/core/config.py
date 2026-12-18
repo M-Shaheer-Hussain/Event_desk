@@ -1,6 +1,8 @@
 from pathlib import Path
+from typing import Annotated
 
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
@@ -21,6 +23,9 @@ class Settings(BaseSettings):
     DB_MAX_OVERFLOW: int
     ADMIN_EMAIL: str
     ADMIN_PASSWORD: str
+    CORS_ORIGINS: Annotated[list[str], NoDecode] = ["http://localhost:5173"]
+    WS_MAX_CONNECTIONS_PER_EVENT: int = 200
+    WS_MAX_CONNECTIONS_PER_USER: int = 10
     TRUST_PROXY_HEADERS: bool = False
     AUTH_RATE_LIMIT_WINDOW_SECONDS: int = 60
     AUTH_LOGIN_IP_LIMIT: int = 15
@@ -29,6 +34,23 @@ class Settings(BaseSettings):
     AUTH_REGISTER_EMAIL_LIMIT: int = 3
     AUTH_REFRESH_IP_LIMIT: int = 30
     AUTH_REFRESH_TOKEN_LIMIT: int = 10
+
+    @field_validator("CORS_ORIGINS", mode="before")
+    @classmethod
+    def parse_cors_origins(cls, value: str | list[str]) -> list[str]:
+        if isinstance(value, str):
+            stripped = value.strip()
+            if not stripped:
+                return []
+            if stripped.startswith("["):
+                import json
+
+                parsed = json.loads(stripped)
+                if not isinstance(parsed, list):
+                    raise ValueError("CORS_ORIGINS JSON value must be a list")
+                return [str(item).strip().rstrip("/") for item in parsed if str(item).strip()]
+            return [item.strip().rstrip("/") for item in stripped.split(",") if item.strip()]
+        return [str(item).strip().rstrip("/") for item in value if str(item).strip()]
 
 
 settings = Settings()  # pyright: ignore[reportCallIssue]
