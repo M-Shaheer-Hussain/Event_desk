@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 import uvicorn
 from fastapi import FastAPI
 
+from src.event_desk.core.config import settings
 from src.event_desk.core.security import configure_cors
 from src.event_desk.database.database import engine
 from src.event_desk.routers.audit_log_routes import audit_log_router
@@ -39,7 +40,7 @@ async def lifespan(app: FastAPI):
         await engine.dispose()
 
 
-app = FastAPI(title="Event Desk API", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title=settings.APP_TITLE, version=settings.APP_VERSION, lifespan=lifespan)
 configure_cors(app)
 app.include_router(auth_router)
 app.include_router(audit_log_router)

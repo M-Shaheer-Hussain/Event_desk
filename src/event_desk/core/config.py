@@ -36,10 +36,13 @@ class Settings(BaseSettings):
     AUTH_REFRESH_IP_LIMIT: int = 30
     AUTH_REFRESH_TOKEN_LIMIT: int = 10
     WS_AUTH_TIMEOUT_SECONDS = 10
-    DUMMY_PASSWORD_HASH = "$argon2id$v=19$m=65536,t=3,p=4$6ljIrQd3EM2nJozZDcfskg$FenAikH24MhGaq85IzqlJZGqaBxbJKRKwfjXYH9MioU"
+    DUMMY_PASSWORD_HASH:str = "$argon2id$v=19$m=65536,t=3,p=4$6ljIrQd3EM2nJozZDcfskg$FenAikH24MhGaq85IzqlJZGqaBxbJKRKwfjXYH9MioU"
     DEFAULT_NOTIFICATION_BATCH_SIZE = 500
     REMINDER_LEAD_TIME = timedelta(hours=24)
     JOB_INTERVAL_SECONDS = 60
+    APP_TITLE:str = "Event Desk API"
+    APP_VERSION:str = "0.1.0"
+
 
 
     @field_validator("CORS_ORIGINS", mode="before")
