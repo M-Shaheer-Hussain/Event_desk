@@ -21,6 +21,7 @@ from src.event_desk.service.audit_log_service import record_audit
 
 logger = logging.getLogger(__name__)
 password_hasher = PasswordHash.recommended()
+DUMMY_PASSWORD_HASH = "$argon2id$v=19$m=65536,t=3,p=4$6ljIrQd3EM2nJozZDcfskg$FenAikH24MhGaq85IzqlJZGqaBxbJKRKwfjXYH9MioU"
 
 
 class AuthService:
@@ -135,7 +136,7 @@ class AuthService:
         async with self.session.begin():
             user = await self.repo.get_user_by_email(payload.email)
             password_hash = (
-                user.hashed_password if user is not None else settings.DUMMY_PASSWORD_HASH
+                user.hashed_password if user is not None else DUMMY_PASSWORD_HASH
             )
             is_valid = await self.verify_password(payload.password, password_hash)
 

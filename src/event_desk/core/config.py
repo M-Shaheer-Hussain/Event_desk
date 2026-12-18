@@ -36,7 +36,6 @@ class Settings(BaseSettings):
     AUTH_REFRESH_IP_LIMIT: int = 30
     AUTH_REFRESH_TOKEN_LIMIT: int = 10
     WS_AUTH_TIMEOUT_SECONDS: ClassVar[int] = 10
-    DUMMY_PASSWORD_HASH: ClassVar[str] = "$argon2id$v=19$m=65536,t=3,p=4$6ljIrQd3EM2nJozZDcfskg$FenAikH24MhGaq85IzqlJZGqaBxbJKRKwfjXYH9MioU"
     DEFAULT_NOTIFICATION_BATCH_SIZE: ClassVar[int] = 500
     REMINDER_LEAD_TIME: ClassVar[timedelta] = timedelta(hours=24)
     JOB_INTERVAL_SECONDS: ClassVar[int] = 60
